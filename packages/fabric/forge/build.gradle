@@ -118,6 +118,14 @@ legacyForge {
     addModdingDependenciesTo sourceSets.test
 }
 
+// ModDevGradle wires the Mixin annotation processor for Searge names, writes the
+// refmap and reobfuscates @Shadow members; `config` covers dev runs.
+mixin {
+    add sourceSets.main, "sharedworld.refmap.json"
+    config "sharedworld.mixins.json"
+    config "sharedworld-versioned.mixins.json"
+}
+
 dependencies {
     annotationProcessor "org.spongepowered:mixin:0.8.5:processor"
     compileOnly "org.jspecify:jspecify:1.0.0"
@@ -125,74 +133,17 @@ dependencies {
     testRuntimeOnly "org.junit.platform:junit-platform-launcher"
 }
 
-// Forge 1.20.1 runs against Searge-obfuscated names in production. The Mixin annotation
-// processor requires a Named -> Searge SRG map to compile refmap targets, but moddev produces
-// Searge -> Named (intermediateToNamed.srg). Invert it here on the fly.
-def generateNamedToSeargeSrg = tasks.register("generateNamedToSeargeSrg") {
-    dependsOn "createMinecraftArtifacts"
-    def inputSrg = layout.buildDirectory.file("moddev/artifacts/intermediateToNamed.srg")
-    def outputSrg = layout.buildDirectory.file("moddev/artifacts/namedToSearge.srg")
-    inputs.file inputSrg
-    outputs.file outputSrg
-    doLast {
-        def out = outputSrg.get().asFile
-        out.parentFile.mkdirs()
-        out.withWriter("UTF-8") { writer ->
-            inputSrg.get().asFile.eachLine("UTF-8") { line ->
-                if (line.startsWith("CL: ")) {
-                    def parts = line.split(" ")
-                    writer.writeLine("CL: ${parts[2]} ${parts[1]}")
-                } else if (line.startsWith("FD: ")) {
-                    def parts = line.split(" ")
-                    writer.writeLine("FD: ${parts[2]} ${parts[1]}")
-                } else if (line.startsWith("MD: ")) {
-                    def parts = line.split(" ")
-                    writer.writeLine("MD: ${parts[3]} ${parts[4]} ${parts[1]} ${parts[2]}")
-                } else {
-                    writer.writeLine(line)
-                }
-            }
-        }
-    }
-}
-
 tasks.withType(JavaCompile).configureEach {
-    dependsOn generateNamedToSeargeSrg
     it.options.release = bucketJavaRelease
     it.options.encoding = "UTF-8"
-    it.options.compilerArgs += [
-        "-AoutRefMapFile=${layout.buildDirectory.dir("classes/java/main").get().asFile}/sharedworld.refmap.json",
-        "-AreobfSrgFile=${layout.buildDirectory.dir("moddev/artifacts").get().asFile}/namedToSearge.srg",
-        "-AdefaultObfuscationEnv=searge"
-    ]
-}
-
-tasks.named("compileJava").configure {
-    doLast {
-        def refmapFile = file("${layout.buildDirectory.dir("classes/java/main").get().asFile}/sharedworld.refmap.json")
-        if (refmapFile.exists()) {
-            def json = new groovy.json.JsonSlurper().parseText(refmapFile.getText("UTF-8"))
-            ["mappings", "data"].each { rootKey ->
-                def section = rootKey == "data" ? json.data?.searge : json.mappings
-                if (section != null) {
-                    def mixinMap = section["link/sharedworld/mixin/DisconnectedScreenMixin"]
-                    if (mixinMap != null && !mixinMap.containsKey("parent")) {
-                        mixinMap["parent"] = "f_95990_:Lnet/minecraft/client/gui/screens/Screen;"
-                    }
-                }
-            }
-            refmapFile.write(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(json)), "UTF-8")
-        }
-    }
 }
 
 tasks.named("jar").configure {
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
     archiveVersion = "${project.mod_version}+mc${mcBucketName}-forge"
+    // Forge 1.20.1 discovers mixin configs through the manifest only.
     manifest {
-        attributes([
-            "MixinConfigs": "sharedworld.mixins.json,sharedworld-versioned.mixins.json"
-        ])
+        attributes("MixinConfigs": "sharedworld.mixins.json,sharedworld-versioned.mixins.json")
     }
 }
 
