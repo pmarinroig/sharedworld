@@ -1,6 +1,6 @@
 modLoader = "javafml"
 loaderVersion = "[47,)"
-license = "All Rights Reserved"
+license = "MIT"
 issueTrackerURL = "https://sharedworld.net"
 
 [[mods]]
@@ -33,6 +33,6 @@ side = "CLIENT"
 [[dependencies.sharedworld]]
 modId = "e4mc"
 mandatory = false
-versionRange = "[4.0.0,)"
+versionRange = "[6.0.6,7.0)"
 ordering = "NONE"
 side = "CLIENT"

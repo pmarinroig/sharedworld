@@ -1,4 +1,4 @@
-// Build project for the Forge 1.20.1 port (0.5.4). It shares the source tree of
+// Build project for the Forge 1.20.1 port. It shares the source tree of
 // the classic project one directory up; only the loader shims and toolchain
 // differ (ModDevGradle legacyforge, no loom; MinecraftForge 1.20.1 runs
 // official Mojang mappings in dev, reobfuscated to SRG for production).
