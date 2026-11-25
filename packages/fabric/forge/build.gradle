@@ -59,7 +59,7 @@ def prepareSharedDevHelperSources = tasks.register("prepareSharedDevHelperSource
 }
 
 // The e2e driver, minus its Fabric entrypoint, the 1.21.9+ E2eVersionCompat
-// (src/devhelperE2e-forge has the 1.20.1 copy) and promo capture (the shared
+// (../src/devhelperE2eVersioned/<bucket> has the bucket's copy) and promo capture (the shared
 // no-promo stand-in replaces PromoOps; the frame recorder and its mixin stay out).
 def prepareSharedDevE2eSources = tasks.register("prepareSharedDevE2eSources", Sync) {
     from("../src/devhelperE2e/java") {
@@ -89,7 +89,8 @@ sourceSets {
         runtimeClasspath += output + compileClasspath + sourceSets.main.runtimeClasspath
     }
     devHelperE2e {
-        java.srcDirs = [prepareSharedDevE2eSources, "../src/devhelperE2eNoPromo/java", "src/devhelperE2e-forge/java"]
+        java.srcDirs = [prepareSharedDevE2eSources, "../src/devhelperE2eNoPromo/java",
+                        "../src/devhelperE2eVersioned/${mcBucketName}/java", "src/devhelperE2e-forge/java"]
         resources.srcDirs = ["src/devhelperE2e-forge/resources"]
         compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output + sourceSets.devHelper.output
         runtimeClasspath += output + compileClasspath + sourceSets.main.runtimeClasspath

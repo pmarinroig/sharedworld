@@ -312,7 +312,8 @@ public final class SharedWorldE2eDriver {
     private void reportErrorScreens(Minecraft minecraft) {
         boolean isErrorScreen = ClientCompat.currentScreen(minecraft) instanceof SharedWorldErrorScreen;
         if (isErrorScreen && !this.sawErrorScreen) {
-            this.markers.emit("error-screen", ClientCompat.currentScreen(minecraft).getTitle().getString());
+            Screen screen = ClientCompat.currentScreen(minecraft);
+            this.markers.emit("error-screen", screen.getTitle().getString() + ": " + errorScreenBody(screen));
         }
         this.sawErrorScreen = isErrorScreen;
         boolean isReconnectScreen =
@@ -1749,6 +1750,17 @@ public final class SharedWorldE2eDriver {
             }
         }
         this.trackStepProgress(before != this.tourStep, this.tourStep.name());
+    }
+
+    /** The error screen's message, so a failure is diagnosable from the markers alone. */
+    private static String errorScreenBody(Screen screen) {
+        try {
+            java.lang.reflect.Field field = SharedWorldErrorScreen.class.getDeclaredField("body");
+            field.setAccessible(true);
+            return ((net.minecraft.network.chat.Component) field.get(screen)).getString();
+        } catch (ReflectiveOperationException exception) {
+            return "(body unreadable: " + exception + ")";
+        }
     }
 
     /** Layout diagnostics for the ui-tour: geometry of a screen's saveList field. */

@@ -39,6 +39,10 @@ if (mcBucket == null) {
     throw new GradleException("Unknown sharedworldMcBucket '${mcBucketName}'. Known buckets: ${mcBuckets.keySet()}")
 }
 def isDefaultMcBucket = mcBucketName == bucketConfig.defaults.classic
+// The e2e driver runs on the default bucket (with promo capture) and on any
+// bucket carrying its own driver seam in src/devhelperE2eVersioned/<bucket>.
+def e2eVersionedDir = file("src/devhelperE2eVersioned/${mcBucketName}/java")
+def runsE2eDriver = isDefaultMcBucket || e2eVersionedDir.exists()
 // Ship jars target the oldest Java their players run (1.20.1 = stock launcher Java 17).
 def bucketJavaRelease = (mcBucket.javaRelease ?: 21) as int
 def bucketMixinCompatibilityLevel = "JAVA_${bucketJavaRelease}"
@@ -89,6 +93,19 @@ def skipDevHelperRuntime = providers.gradleProperty("sharedworldSkipDevHelperRun
 patchedLocalModsDir.mkdirs()
 extractedLocalJijDir.mkdirs()
 
+// Off the default bucket the driver compiles without the 1.21.9+ E2eVersionCompat
+// (the bucket's seam dir has its copy) and without promo capture, which hooks
+// 1.21.11 rendering (src/devhelperE2eNoPromo stands in for PromoOps).
+def prepareBucketDevE2eSources = tasks.register("prepareBucketDevE2eSources", Sync) {
+    from("src/devhelperE2e/java") {
+        exclude "link/sharedworld/devhelper/e2e/E2eVersionCompat.java"
+        exclude "link/sharedworld/devhelper/e2e/PromoOps.java"
+        exclude "link/sharedworld/devhelper/e2e/FrameRecorder.java"
+        exclude "link/sharedworld/devhelper/e2e/mixin/**"
+    }
+    into layout.buildDirectory.dir("generated/bucketDevE2e")
+}
+
 sourceSets {
     main {
         java.srcDir("src/versioned/${mcBucketName}/java")
@@ -115,7 +132,9 @@ sourceSets {
         runtimeClasspath += output + compileClasspath + sourceSets.main.runtimeClasspath
     }
     devHelperE2e {
-        java.setSrcDirs(["src/devhelperE2e/java"])
+        java.setSrcDirs(isDefaultMcBucket
+                ? ["src/devhelperE2e/java"]
+                : [prepareBucketDevE2eSources, "src/devhelperE2eNoPromo/java", e2eVersionedDir])
         resources.setSrcDirs(["src/devhelperE2e/resources"])
         compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output + sourceSets.devHelper.output
         runtimeClasspath += output + compileClasspath + sourceSets.main.runtimeClasspath
@@ -238,11 +257,10 @@ dependencies {
     // A clean checkout needs one priming build to materialize that jar before
     // Loom can checksum it as a local runtime mod.
     // The dev helper (login bypass) is per-bucket so manual two-client playtests work on
-    // every classic bucket; the e2e driver mod uses default-bucket-only input APIs and
-    // stays pinned there.
+    // every classic bucket; the e2e driver mod rides along where it runs (runsE2eDriver).
     if (!skipDevHelperRuntime.get()) {
         modLocalRuntime(devHelperRuntimeJar)
-        if (isDefaultMcBucket) {
+        if (runsE2eDriver) {
             modLocalRuntime(devHelperE2eRuntimeJar)
         }
     }
@@ -428,7 +446,7 @@ tasks.named("configureLaunch").configure {
     dependsOn(tasks.named("prepareLocalMods"))
     dependsOn(tasks.named("extractLocalNestedModJars"))
     dependsOn(devHelperJarTask)
-    if (isDefaultMcBucket) {
+    if (runsE2eDriver) {
         dependsOn(devHelperE2eJarTask)
     }
 }
@@ -437,7 +455,7 @@ tasks.named("generateRemapClasspath").configure {
     dependsOn(tasks.named("prepareLocalMods"))
     dependsOn(tasks.named("extractLocalNestedModJars"))
     dependsOn(devHelperJarTask)
-    if (isDefaultMcBucket) {
+    if (runsE2eDriver) {
         dependsOn(devHelperE2eJarTask)
     }
 }
@@ -480,6 +498,12 @@ tasks.named("processDevHelperE2eResources").configure {
 
     filesMatching("fabric.mod.json") {
         expand "version": inputs.properties.version, "minecraftRange": inputs.properties.minecraftRange
+    }
+    // Off the default bucket the frame recorder is not compiled (see prepareBucketDevE2eSources).
+    if (!isDefaultMcBucket) {
+        filesMatching("sharedworld-dev-e2e.mixins.json") {
+            filter { String line -> line.contains("\"GameRendererFrameRecorderMixin\"") ? "" : line }
+        }
     }
 }
 

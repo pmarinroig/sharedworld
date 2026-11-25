@@ -7,9 +7,9 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.server.IntegratedServer;
 
 /**
- * Minecraft 1.20.1 copy of the shared E2eVersionCompat: camelCase gamerule
+ * Minecraft 1.20.1 copy of the shared E2eVersionCompat (Fabric and Forge): camelCase gamerule
  * ids, no-argument button presses, three-argument wheel events,
- * GameProfile-keyed ban lists and left/top list geometry.
+ * GameProfile-keyed ban lists and rectangle-based list geometry.
  */
 final class E2eVersionCompat {
     private E2eVersionCompat() {
@@ -31,7 +31,7 @@ final class E2eVersionCompat {
     }
 
     static String geometry(AbstractSelectionList<?> list) {
-        return "x=" + list.getLeft() + " y=" + list.getTop()
-                + " w=" + list.getWidth() + " h=" + list.getHeight();
+        var bounds = list.getRectangle();
+        return "x=" + bounds.left() + " y=" + bounds.top() + " w=" + bounds.width() + " h=" + bounds.height();
     }
 }

@@ -10,8 +10,8 @@ import net.minecraft.server.players.NameAndId;
 
 /**
  * The few input and server APIs the e2e driver touches that changed shape
- * across Minecraft versions; this copy targets 1.21.9+. The forge project
- * (1.20.1) swaps in its own copy, like the loader projects' backdrop compat.
+ * across Minecraft versions; this copy targets 1.21.9+. Older buckets that
+ * run the driver carry their own copy in src/devhelperE2eVersioned/<bucket>.
  */
 final class E2eVersionCompat {
     private E2eVersionCompat() {
