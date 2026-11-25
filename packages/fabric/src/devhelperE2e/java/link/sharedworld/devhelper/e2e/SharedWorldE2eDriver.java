@@ -659,8 +659,7 @@ public final class SharedWorldE2eDriver {
                     this.markers.emit("ban-drill-failed", "hosting phase left RUNNING after self /ban");
                     return;
                 }
-                if (server.getPlayerList().getBans().isBanned(
-                        new net.minecraft.server.players.NameAndId(minecraft.player.getUUID(), minecraft.player.getName().getString()))) {
+                if (E2eVersionCompat.isBanned(server, minecraft.player)) {
                     this.markers.emit("ban-drill-failed", "vanilla banlist recorded the hosting player");
                     return;
                 }
@@ -1171,10 +1170,9 @@ public final class SharedWorldE2eDriver {
                 if ("gamerule-drill".equals(this.commands.poll())) {
                     // A managed gamerule changed in game must persist to the
                     // backend (the host reports it; see the orchestrator).
-                    // 1.21.11 registry gamerules use snake_case command ids
-                    // (the dev-e2e jar only runs on that bucket).
-                    minecraft.player.connection.sendCommand("gamerule keep_inventory true");
-                    this.markers.emit("guest-gamerule-sent", "keep_inventory true");
+                    String command = "gamerule " + E2eVersionCompat.KEEP_INVENTORY_RULE + " true";
+                    minecraft.player.connection.sendCommand(command);
+                    this.markers.emit("guest-gamerule-sent", command);
                     this.guestStep = GuestStep.AWAIT_HOST_DEPARTURE;
                 }
             }
@@ -1412,7 +1410,7 @@ public final class SharedWorldE2eDriver {
             // Mouse wheel at the screen centre (Xaero's map zooms on scroll).
             double amount = Double.parseDouble(command.substring("scroll:".length()));
             if (ClientCompat.currentScreen(minecraft) != null) {
-                ClientCompat.currentScreen(minecraft).mouseScrolled(minecraft.getWindow().getGuiScaledWidth() / 2.0, minecraft.getWindow().getGuiScaledHeight() / 2.0, 0.0, amount);
+                E2eVersionCompat.scroll(ClientCompat.currentScreen(minecraft), minecraft.getWindow().getGuiScaledWidth() / 2.0, minecraft.getWindow().getGuiScaledHeight() / 2.0, amount);
             }
             this.markers.emit("scrolled", Double.toString(amount));
         } else if (command.startsWith("gui-scale:")) {
@@ -1718,7 +1716,7 @@ public final class SharedWorldE2eDriver {
                     // Top of the list, then scrolled into the mod rows (long-name truncation).
                     if (!this.tourEnvironmentScrolled) {
                         this.screenshot(minecraft, "16-host-environment-warning");
-                        warning.mouseScrolled(warning.width / 2.0, warning.height / 2.0, 0.0, -2.0);
+                        E2eVersionCompat.scroll(warning, warning.width / 2.0, warning.height / 2.0, -2.0);
                         this.tourEnvironmentScrolled = true;
                         this.tourSettleTicks = 10;
                         return;
@@ -1759,10 +1757,7 @@ public final class SharedWorldE2eDriver {
             java.lang.reflect.Field field = screen.getClass().getDeclaredField("saveList");
             field.setAccessible(true);
             var list = (net.minecraft.client.gui.components.AbstractSelectionList<?>) field.get(screen);
-            this.markers.emit(label, "rows=" + list.children().size()
-                    + " x=" + list.getX() + " y=" + list.getY()
-                    + " w=" + list.getWidth() + " h=" + list.getHeight()
-                    + " visible=" + list.visible);
+            this.markers.emit(label, "rows=" + list.children().size() + " " + E2eVersionCompat.geometry(list));
         } catch (ReflectiveOperationException exception) {
             this.markers.emit(label, "reflection failed: " + exception);
         }

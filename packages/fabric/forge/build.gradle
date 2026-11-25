@@ -58,6 +58,20 @@ def prepareSharedDevHelperSources = tasks.register("prepareSharedDevHelperSource
     into layout.buildDirectory.dir("generated/sharedDevHelper")
 }
 
+// The e2e driver, minus its Fabric entrypoint, the 1.21.9+ E2eVersionCompat
+// (src/devhelperE2e-forge has the 1.20.1 copy) and promo capture (the shared
+// no-promo stand-in replaces PromoOps; the frame recorder and its mixin stay out).
+def prepareSharedDevE2eSources = tasks.register("prepareSharedDevE2eSources", Sync) {
+    from("../src/devhelperE2e/java") {
+        exclude "link/sharedworld/devhelper/e2e/SharedWorldE2eDriverFabric.java"
+        exclude "link/sharedworld/devhelper/e2e/E2eVersionCompat.java"
+        exclude "link/sharedworld/devhelper/e2e/PromoOps.java"
+        exclude "link/sharedworld/devhelper/e2e/FrameRecorder.java"
+        exclude "link/sharedworld/devhelper/e2e/mixin/**"
+    }
+    into layout.buildDirectory.dir("generated/sharedDevE2e")
+}
+
 sourceSets {
     main {
         java.srcDirs = [prepareSharedSources, "src/main/java"]
@@ -73,6 +87,19 @@ sourceSets {
         resources.srcDirs = ["src/devhelper-forge/resources", "../src/devhelper/resources"]
         compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
         runtimeClasspath += output + compileClasspath + sourceSets.main.runtimeClasspath
+    }
+    devHelperE2e {
+        java.srcDirs = [prepareSharedDevE2eSources, "../src/devhelperE2eNoPromo/java", "src/devhelperE2e-forge/java"]
+        resources.srcDirs = ["src/devhelperE2e-forge/resources"]
+        compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output + sourceSets.devHelper.output
+        runtimeClasspath += output + compileClasspath + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.named("processDevHelperE2eResources").configure {
+    inputs.property "version", project.version
+    filesMatching("META-INF/mods.toml") {
+        expand "version": inputs.properties.version
     }
 }
 
@@ -133,12 +160,54 @@ repositories {
     mavenCentral()
 }
 
+def e2eBackendUrl = providers.gradleProperty("sharedworldE2eBackendUrl").getOrElse("http://127.0.0.1:8787")
+def e2eDevAuthSecret = providers.gradleProperty("sharedworldDevAuthSecret").orNull
+def e2eRoleOverride = providers.gradleProperty("sharedworldE2eRole").orNull
+def e2eSystemProperties = [
+        "sharedworld.dev.autosaveIntervalMs": providers.gradleProperty("sharedworldE2eAutosaveIntervalMs").orNull,
+        "sharedworld.dev.superpackShardMaxBytes": providers.gradleProperty("sharedworldE2eSuperpackShardMaxBytes").orNull,
+        "sharedworld.e2e.markerFile": providers.gradleProperty("sharedworldE2eMarkerFile").orNull,
+        "sharedworld.e2e.commandFile": providers.gradleProperty("sharedworldE2eCommandFile").orNull,
+        "sharedworld.e2e.worldName": providers.gradleProperty("sharedworldE2eWorldName").orNull,
+        "sharedworld.e2e.scenario": providers.gradleProperty("sharedworldE2eScenario").orNull,
+        "sharedworld.e2e.customJoinPort": providers.gradleProperty("sharedworldE2eCustomJoinPort").orNull,
+]
+
+// Arguments every e2e run shares; both roles may run the integrated server
+// (a guest re-hosts after a handoff), hence the loopback login bypass on both.
+def e2eRunArgs = { run, String role, String playerName, String playerUuid ->
+    run.systemProperty "sharedworld.backendUrl", e2eBackendUrl
+    run.systemProperty "sharedworld.devPlayerName", playerName
+    run.systemProperty "sharedworld.devPlayerUuid", playerUuid
+    if (e2eDevAuthSecret != null) {
+        run.systemProperty "sharedworld.devAuthSecret", e2eDevAuthSecret
+    }
+    run.systemProperty "sharedworld.e2e.role", role
+    run.systemProperty "sharedworld.e2e.insecureLoopback", "true"
+    e2eSystemProperties.each { key, value ->
+        if (value != null) {
+            run.systemProperty key, value
+        }
+    }
+    run.programArguments.addAll("--username=${playerName}", "--uuid=${playerUuid}")
+}
+
 legacyForge {
     version = "${mcBucketName}-${mcBucket.forge.version}"
 
     runs {
         client {
             client()
+        }
+        e2eHost {
+            client()
+            gameDirectory = file("run-e2e-host")
+            e2eRunArgs(delegate, e2eRoleOverride ?: "host", "HostA", "11111111-1111-1111-1111-111111111111")
+        }
+        e2eGuest {
+            client()
+            gameDirectory = file("run-e2e-guest")
+            e2eRunArgs(delegate, "guest", "GuestB", "22222222-2222-2222-2222-222222222222")
         }
     }
 
@@ -149,10 +218,14 @@ legacyForge {
         sharedworld_dev_helper {
             sourceSet sourceSets.devHelper
         }
+        sharedworld_dev_e2e {
+            sourceSet sourceSets.devHelperE2e
+        }
     }
 
     addModdingDependenciesTo sourceSets.test
     addModdingDependenciesTo sourceSets.devHelper
+    addModdingDependenciesTo sourceSets.devHelperE2e
 }
 
 // ModDevGradle wires the Mixin annotation processor for Searge names, writes the

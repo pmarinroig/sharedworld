@@ -4,7 +4,6 @@ import net.minecraft.client.gui.components.AbstractButton;
 import net.minecraft.client.gui.components.events.ContainerEventHandler;
 import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.TranslatableContents;
 
@@ -21,25 +20,12 @@ final class WidgetAutomation {
     private WidgetAutomation() {
     }
 
-    /** A plain Enter press, as if the button were focused and activated. */
-    private static final InputWithModifiers ENTER_PRESS = new InputWithModifiers() {
-        @Override
-        public int input() {
-            return 257;
-        }
-
-        @Override
-        public int modifiers() {
-            return 0;
-        }
-    };
-
     static boolean pressButton(Screen screen, String translationKey) {
         AbstractButton button = findButton(screen, translationKey);
         if (button == null || !button.active || !button.visible) {
             return false;
         }
-        button.onPress(ENTER_PRESS);
+        E2eVersionCompat.press(button);
         return true;
     }
 

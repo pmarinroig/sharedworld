@@ -1,0 +1,11 @@
+modLoader = "javafml"
+loaderVersion = "[47,)"
+license = "MIT"
+
+[[mods]]
+modId = "sharedworld_dev_e2e"
+version = "${version}"
+displayName = "SharedWorld Dev E2E Driver (Forge)"
+description = '''
+Local-only automated e2e driver.
+'''

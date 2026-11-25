@@ -111,8 +111,8 @@ def prepareSharedDevHelperSources = tasks.register("prepareSharedDevHelperSource
 def prepareSharedDevE2eSources = tasks.register("prepareSharedDevE2eSources", Sync) {
     inputs.property "modernRenames", modernRenames.collect { it.join(" -> ") }.join("\n")
     from("../src/devhelperE2e/java") {
-        // Promo capture stays classic-only: src/devhelperE2e-modern supplies a
-        // PromoOps stand-in and the frame recorder (and its mixin) is left out.
+        // Promo capture stays on the classic Fabric project: ../src/devhelperE2eNoPromo
+        // supplies a PromoOps stand-in and the frame recorder (and its mixin) is left out.
         exclude "link/sharedworld/devhelper/e2e/PromoOps.java"
         exclude "link/sharedworld/devhelper/e2e/FrameRecorder.java"
         exclude "link/sharedworld/devhelper/e2e/mixin/**"
@@ -143,7 +143,7 @@ sourceSets {
         runtimeClasspath += output + compileClasspath + sourceSets.main.runtimeClasspath
     }
     devHelperE2e {
-        java.srcDirs = [prepareSharedDevE2eSources, "src/devhelperE2e-modern/java"]
+        java.srcDirs = [prepareSharedDevE2eSources, "../src/devhelperE2eNoPromo/java"]
         resources.srcDirs = ["../src/devhelperE2e/resources"]
         compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output + sourceSets.devHelper.output
         runtimeClasspath += output + compileClasspath + sourceSets.main.runtimeClasspath

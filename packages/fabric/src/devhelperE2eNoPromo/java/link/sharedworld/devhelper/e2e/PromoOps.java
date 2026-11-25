@@ -4,9 +4,9 @@ import link.sharedworld.versioned.ClientCompat;
 import net.minecraft.client.Minecraft;
 
 /**
- * Modern-project stand-in for the shared PromoOps: promo footage capture (frame
- * recorder, camera choreography) hooks classic-bucket rendering and stays a
- * classic tool. The two-player drills only need "shutdown" and screenName here;
+ * Stand-in for the shared PromoOps in the modern and forge projects: promo
+ * footage capture (frame recorder, camera choreography) hooks 1.21.11
+ * rendering and stays a classic Fabric tool. The two-player drills only need "shutdown" and screenName here;
  * every other promo command is answered with promo-unsupported.
  */
 final class PromoOps {

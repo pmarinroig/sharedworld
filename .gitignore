@@ -36,6 +36,5 @@ packages/fabric/neoforge/run-e2e-guest/
 packages/fabric/neoforge/local/mods/*.jar
 packages/fabric/forge/run/
 packages/fabric/forge/run-*/
-packages/fabric/forge/local/mods/*.jar
 packages/fabric/local/mod-compat-probe/*.jar
 packages/fabric/local/mod-compat-probe/neoforge/*.jar
