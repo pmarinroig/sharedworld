@@ -48,6 +48,16 @@ def prepareSharedSources = tasks.register("prepareSharedSources", Sync) {
     into layout.buildDirectory.dir("generated/sharedMain")
 }
 
+// Dev-mod tree (local runs only, never shipped): the shared dev helper minus
+// its Fabric entrypoint, plus the Forge shim; mirrors the neoforge project.
+def prepareSharedDevHelperSources = tasks.register("prepareSharedDevHelperSources", Sync) {
+    from("../src/devhelper/java") {
+        exclude "link/sharedworld/devhelper/DevHelperClient.java"
+    }
+    from "../src/devhelperVersioned/${mcBucketName}/java"
+    into layout.buildDirectory.dir("generated/sharedDevHelper")
+}
+
 sourceSets {
     main {
         java.srcDirs = [prepareSharedSources, "src/main/java"]
@@ -57,6 +67,29 @@ sourceSets {
         java.srcDirs = ["../src/test/java", "../src/versionedTest/${mcBucketName}/java"] \
                 + (mcBucket.sharedVersionedTestDirs ?: []).collect { "../src/versionedTest/common/${it}/java" }
         resources.srcDirs = ["../src/test/resources"]
+    }
+    devHelper {
+        java.srcDirs = [prepareSharedDevHelperSources, "src/devhelper-forge/java"]
+        resources.srcDirs = ["src/devhelper-forge/resources", "../src/devhelper/resources"]
+        compileClasspath += sourceSets.main.compileClasspath + sourceSets.main.output
+        runtimeClasspath += output + compileClasspath + sourceSets.main.runtimeClasspath
+    }
+}
+
+tasks.named("processDevHelperResources").configure {
+    inputs.property "version", project.version
+    inputs.property "mixinCompatibilityLevel", bucketMixinCompatibilityLevel
+    inputs.property "mixinMinVersion", "0.8"
+    // The Fabric metadata rides along in the shared resources dir; this jar's
+    // identity is its mods.toml.
+    exclude "fabric.mod.json"
+    filesMatching("META-INF/mods.toml") {
+        expand "version": inputs.properties.version
+    }
+    filesMatching("sharedworld-dev-helper.mixins.json") {
+        expand "mixinCompatibilityLevel": inputs.properties.mixinCompatibilityLevel
+        // Forge's Mixin logs an error for configs without minVersion.
+        filter { line -> line.contains('"required": true') ? "  \"required\": true,\n  \"minVersion\": \"${inputs.properties.mixinMinVersion}\"," : line }
     }
 }
 
@@ -101,7 +134,7 @@ repositories {
 }
 
 legacyForge {
-    version = "1.20.1-${mcBucket.forge.version}"
+    version = "${mcBucketName}-${mcBucket.forge.version}"
 
     runs {
         client {
@@ -113,17 +146,23 @@ legacyForge {
         sharedworld {
             sourceSet sourceSets.main
         }
+        sharedworld_dev_helper {
+            sourceSet sourceSets.devHelper
+        }
     }
 
     addModdingDependenciesTo sourceSets.test
+    addModdingDependenciesTo sourceSets.devHelper
 }
 
 // ModDevGradle wires the Mixin annotation processor for Searge names, writes the
-// refmap and reobfuscates @Shadow members; `config` covers dev runs.
+// refmap and reobfuscates @Shadow members; `config` covers dev runs (which is
+// also how the dev helper's mixins load: Forge 1.20.1 has no mods.toml mixin list).
 mixin {
     add sourceSets.main, "sharedworld.refmap.json"
     config "sharedworld.mixins.json"
     config "sharedworld-versioned.mixins.json"
+    config "sharedworld-dev-helper.mixins.json"
 }
 
 dependencies {

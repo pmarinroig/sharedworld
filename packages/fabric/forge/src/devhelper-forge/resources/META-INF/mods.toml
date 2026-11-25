@@ -1,0 +1,11 @@
+modLoader = "javafml"
+loaderVersion = "[47,)"
+license = "MIT"
+
+[[mods]]
+modId = "sharedworld_dev_helper"
+version = "${version}"
+displayName = "SharedWorld Dev Helper (Forge)"
+description = '''
+Local-only dev helper: loopback login bypass + hidden-window policy.
+'''
