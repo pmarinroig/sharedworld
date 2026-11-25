@@ -18,7 +18,20 @@ public final class ClientCompat {
         if (!(minecraft.screen instanceof net.minecraft.client.gui.screens.PauseScreen)) {
             link.sharedworld.SharedWorldDisconnectHook.onDisconnect(minecraft);
         }
-        minecraft.clearLevel();
+        // 1.20.1's clearLevel waits for the integrated server to shut down but never
+        // disconnects, and the server only halts once its owner leaves: disconnect
+        // first, as the pause screen does, or the wait spins forever (newer versions'
+        // disconnect wrapper does both).
+        boolean localServer = minecraft.isLocalServer();
+        if (minecraft.level != null) {
+            minecraft.level.disconnect();
+        }
+        if (localServer) {
+            minecraft.clearLevel(new net.minecraft.client.gui.screens.GenericDirtMessageScreen(
+                    net.minecraft.network.chat.Component.translatable("menu.savingLevel")));
+        } else {
+            minecraft.clearLevel();
+        }
     }
 
     public static void drawDeferredSubtitles(Minecraft minecraft) {
