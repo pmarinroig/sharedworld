@@ -62,6 +62,7 @@ pub struct FakeDriveProvider {
     auth_dead_accounts: Mutex<Vec<String>>,
     read_auth_dead_accounts: Mutex<Vec<String>>,
     delete_auth_dead_accounts: Mutex<Vec<String>>,
+    deletes_hang: std::sync::atomic::AtomicBool,
     counters: Mutex<Counters>,
     quota: Mutex<StorageQuota>,
     next_id: AtomicU64,
@@ -79,6 +80,7 @@ impl FakeDriveProvider {
             auth_dead_accounts: Mutex::new(Vec::new()),
             read_auth_dead_accounts: Mutex::new(Vec::new()),
             delete_auth_dead_accounts: Mutex::new(Vec::new()),
+            deletes_hang: std::sync::atomic::AtomicBool::new(false),
             counters: Mutex::new(Counters::default()),
             quota: Mutex::new(StorageQuota::default()),
             next_id: AtomicU64::new(0),
@@ -213,6 +215,12 @@ impl FakeDriveProvider {
         self.delete_auth_dead_accounts.lock().push(account_id.to_string());
     }
 
+    /// Simulates a connection that stalls without ever answering: every
+    /// delete awaits forever.
+    pub fn set_deletes_hang(&self) {
+        self.deletes_hang.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
     pub fn upload_count(&self, storage_key: &str) -> u32 {
         self.counters.lock().uploads.get(storage_key).copied().unwrap_or(0)
     }
@@ -309,6 +317,9 @@ impl StorageProvider for FakeDriveProvider {
 
     async fn delete(&self, binding: &StorageBinding, storage_key: &str) -> HttpResult<()> {
         let account = Self::account_of(binding)?;
+        if self.deletes_hang.load(std::sync::atomic::Ordering::SeqCst) {
+            std::future::pending::<()>().await;
+        }
         if self.delete_auth_dead_accounts.lock().contains(&account) {
             return Err(HttpError::new(
                 401,

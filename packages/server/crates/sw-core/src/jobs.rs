@@ -15,6 +15,9 @@ use crate::time;
 pub struct JobsConfig {
     pub pending_delete_interval: Duration,
     pub pending_delete_batch: i64,
+    /// Ceiling on one drain run: a provider call that never returns must not
+    /// stop every later run (the loop awaits each run before the next tick).
+    pub pending_delete_run_limit: Duration,
     pub prune_interval: Duration,
     pub mojang_refresh_interval: Duration,
 }
@@ -24,6 +27,7 @@ impl Default for JobsConfig {
         Self {
             pending_delete_interval: Duration::from_secs(60),
             pending_delete_batch: 50,
+            pending_delete_run_limit: Duration::from_secs(300),
             prune_interval: Duration::from_secs(3600),
             mojang_refresh_interval: Duration::from_secs(24 * 3600),
         }
@@ -54,6 +58,21 @@ where
     histogram!("jobs_duration_seconds", "job" => name).record(started.elapsed().as_secs_f64());
 }
 
+/// One drain run, bounded by `limit`. An abandoned run leaves its remaining
+/// entries queued (attempted ones keep their bumped backoff) for the next tick.
+pub async fn drain_pending_blob_deletes(svc: Svc, batch: i64, limit: Duration) -> Result<String, String> {
+    let attempted = tokio::time::timeout(limit, sweep_due_pending_blob_deletes(&svc, time::now(), batch))
+        .await
+        .map_err(|_| format!("drain run exceeded {}s; abandoned until the next tick", limit.as_secs()))?;
+    if attempted > 0 {
+        tracing::info!(attempted, "SharedWorld blob GC sweep");
+    }
+    if let Ok(depth) = svc.repository.count_pending_blob_deletes().await {
+        gauge!("pending_blob_deletes_depth").set(depth as f64);
+    }
+    Ok(format!("attempted={attempted}"))
+}
+
 /// Spawn every background loop; returns immediately.
 pub fn start(svc: Svc, cfg: JobsConfig) {
     let cfg = Arc::new(cfg);
@@ -67,18 +86,8 @@ pub fn start(svc: Svc, cfg: JobsConfig) {
             loop {
                 tick.tick().await;
                 let svc2 = svc.clone();
-                let batch = cfg.pending_delete_batch;
-                run_job("pending_blob_deletes", || async move {
-                    let attempted = sweep_due_pending_blob_deletes(&svc2, time::now(), batch).await;
-                    if attempted > 0 {
-                        tracing::info!(attempted, "SharedWorld blob GC sweep");
-                    }
-                    if let Ok(depth) = svc2.repository.count_pending_blob_deletes().await {
-                        gauge!("pending_blob_deletes_depth").set(depth as f64);
-                    }
-                    Ok(format!("attempted={attempted}"))
-                })
-                .await;
+                let (batch, limit) = (cfg.pending_delete_batch, cfg.pending_delete_run_limit);
+                run_job("pending_blob_deletes", || drain_pending_blob_deletes(svc2, batch, limit)).await;
             }
         });
     }

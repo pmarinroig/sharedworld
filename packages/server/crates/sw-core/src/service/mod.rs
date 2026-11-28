@@ -49,8 +49,16 @@ impl ServiceContext {
         config: Arc<Config>,
         realtime: Arc<Realtime>,
     ) -> Arc<Self> {
-        let http =
-            reqwest::Client::builder().user_agent("sharedworld-server").build().expect("reqwest client");
+        // Google (Drive, OAuth) calls go through this client. Without timeouts a
+        // connection that stalls without ever answering hangs its caller forever
+        // (it froze the blob GC drain for 2.5 days in November 2026); the read
+        // timeout bounds silence between reads, so long streams are unaffected.
+        let http = reqwest::Client::builder()
+            .user_agent("sharedworld-server")
+            .connect_timeout(std::time::Duration::from_secs(10))
+            .read_timeout(std::time::Duration::from_secs(60))
+            .build()
+            .expect("reqwest client");
         let storage_links = StorageLinkService::new(
             repository.clone(),
             config.clone(),
