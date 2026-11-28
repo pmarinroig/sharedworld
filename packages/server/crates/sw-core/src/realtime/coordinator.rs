@@ -8,7 +8,8 @@ use std::sync::Arc;
 use sw_contracts::{
     FinalizationActionResult, HostStartupProgress, RealtimeEvent, RealtimeEventKind, RoomPlayer,
     StartupProgressMode, UncleanShutdownPhase, UncleanShutdownWarning, WorldRuntimePhase, WorldRuntimeStatus,
-    WorldStatus, HANDOFF_WAITER_TIMEOUT_MS, HOST_LIVE_LEASE_TIMEOUT_MS, PLAYER_PRESENCE_TIMEOUT_MS,
+    WorldStatus, HANDOFF_WAITER_TIMEOUT_MS, HOST_LEASE_TIMEOUT_MS, HOST_LIVE_LEASE_TIMEOUT_MS,
+    PLAYER_PRESENCE_TIMEOUT_MS,
 };
 
 use super::runtime_protocol::*;
@@ -1123,6 +1124,12 @@ impl WorldCoordinator {
         runtime: &WorldRuntimeRecord,
         now: Instant,
     ) -> HttpResult<Option<WorldRuntimeRecord>> {
+        if runtime.phase == WorldRuntimePhase::HostStarting && startup_stalled(runtime, now) {
+            // An online player is not a starting host: a client whose attempt
+            // died (restarted, or vanilla gave up on the world) stays connected
+            // and would hold the world in host-starting forever.
+            return Ok(None);
+        }
         let last_seen =
             self.effects.probe_host_reachability(runtime.host_uuid.as_deref().unwrap_or("")).await?;
         let reachable = last_seen.is_some_and(|t| ms(now) - ms(t) < HOST_LIVE_LEASE_TIMEOUT_MS);
@@ -1427,4 +1434,17 @@ impl WorldCoordinator {
         let min = candidates.into_iter().min()?;
         Some(time::from_millis(min.max(ms(now) + 1_000)))
     }
+}
+
+/// A live startup reports progress at least every lease interval (the startup
+/// heartbeat carries it); twice that without any means the attempt is gone.
+/// Before the first report the assignment time stands in, never `updated_at`,
+/// which every rescue bumps.
+fn startup_stalled(runtime: &WorldRuntimeRecord, now: Instant) -> bool {
+    let last = runtime
+        .last_progress_at
+        .as_deref()
+        .or(runtime.runtime_token_issued_at.as_deref())
+        .and_then(time::parse_iso);
+    last.is_some_and(|t| ms(now) - ms(t) > 2 * HOST_LEASE_TIMEOUT_MS)
 }

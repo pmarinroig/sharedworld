@@ -467,6 +467,28 @@ async fn reachable_host_lease_extends_from_keepalive() {
 }
 
 #[tokio::test]
+async fn an_online_host_whose_startup_stalled_does_not_keep_the_world() {
+    let mut h = make();
+    seed_members(&h);
+    let entry = h.coordinator.enter_session(&owner(), None, false, t0()).await.unwrap();
+    assert_eq!(entry.action, EnterSessionAction::Host);
+    assert_eq!(runtime(&h).unwrap().phase, WorldRuntimePhase::HostStarting);
+
+    // Past the first deadline the player is online and the attempt is young:
+    // the startup gets more time, as before.
+    h.effects.set_keepalive(at(94));
+    h.coordinator.on_alarm(at(95)).await.unwrap();
+    assert_eq!(runtime(&h).unwrap().phase, WorldRuntimePhase::HostStarting);
+
+    // Still online, but no startup progress for over two leases: the attempt
+    // died (client restarted, or vanilla gave up on the world), so the world
+    // must not stay locked to a player who is merely connected.
+    h.effects.set_keepalive(at(199));
+    h.coordinator.on_alarm(at(200)).await.unwrap();
+    assert!(runtime(&h).is_none_or(|r| r.phase != WorldRuntimePhase::HostStarting));
+}
+
+#[tokio::test]
 async fn over_deadline_lease_hit_by_request_probes_keepalive() {
     let mut h = make();
     seed_members(&h);
