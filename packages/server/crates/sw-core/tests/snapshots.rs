@@ -1690,6 +1690,38 @@ async fn the_cron_sweep_drops_queued_deletes_once_the_storage_grant_is_dead() {
         .is_some());
 }
 
+#[tokio::test]
+async fn a_drain_run_stuck_on_a_silent_provider_gives_up_at_its_limit() {
+    let env = TestEnv::with_fake_drive().await;
+    let account = env.link_drive_account(OWNER_UUID).await;
+    env.repo
+        .enqueue_pending_blob_deletes(
+            StorageProviderType::GoogleDrive,
+            &account,
+            &["blobs/orphan.bin".into()],
+            "2026-05-01T00:00:00.000Z",
+        )
+        .await
+        .unwrap();
+    env.drive().set_deletes_hang();
+
+    // The next tick only runs once this one returns, so a hung run would stop
+    // every later drain; it must come back on its own.
+    let run =
+        sw_core::jobs::drain_pending_blob_deletes(env.svc.clone(), 10, std::time::Duration::from_millis(200));
+    let outcome =
+        tokio::time::timeout(std::time::Duration::from_secs(5), run).await.expect("drain run returned");
+    assert!(outcome.unwrap_err().contains("exceeded"));
+    assert_eq!(
+        env.repo
+            .list_pending_blob_deletes(StorageProviderType::GoogleDrive, &account, 10)
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
 // ---------------------------------------------------------------------------
 // World deletion purges the world's snapshots and blobs
 // ---------------------------------------------------------------------------
