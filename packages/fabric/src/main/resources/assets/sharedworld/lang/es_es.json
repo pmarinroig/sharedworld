@@ -126,6 +126,7 @@
   "screen.sharedworld.hosting_confirm_timeout": "SharedWorld no respondió a tiempo. Comprueba tu conexión e inténtalo de nuevo.",
   "screen.sharedworld.hosting_publish_failed": "Minecraft no pudo abrir el mundo a otros jugadores. Inténtalo de nuevo en un momento.",
   "screen.sharedworld.hosting_foreign_world_open": "SharedWorld dejó de alojar porque hay otro mundo abierto. Vuelve al menú de SharedWorld e inténtalo de nuevo.",
+  "screen.sharedworld.hosting_world_open_abandoned": "Minecraft no pudo abrir este mundo, así que se canceló el alojamiento y el mundo queda libre para los demás. Si se jugó por última vez en una versión más nueva de Minecraft, alójalo desde esa versión.",
   "screen.sharedworld.hosting_invalid_custom_address": "La dirección de conexión personalizada no es válida. Corrígela en Ajustes → Avanzado e inténtalo de nuevo.",
   "screen.sharedworld.hosting_needs_e4mc_or_custom_address": "Para hospedar hace falta el mod e4mc, o una dirección de conexión personalizada en Ajustes → Avanzado.",
   "screen.sharedworld.hosting_lost_authority_confirm": "Otra persona pasó a ser el anfitrión antes de que tu juego pudiera tomar el relevo. Inténtalo de nuevo en un momento.",

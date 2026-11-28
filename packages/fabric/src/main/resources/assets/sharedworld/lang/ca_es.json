@@ -126,6 +126,7 @@
   "screen.sharedworld.hosting_confirm_timeout": "SharedWorld no ha respost a temps. Comprova la connexió i torna-ho a provar.",
   "screen.sharedworld.hosting_publish_failed": "Minecraft no ha pogut obrir el món a altres jugadors. Torna-ho a provar d'aquí a un moment.",
   "screen.sharedworld.hosting_foreign_world_open": "SharedWorld ha deixat d'allotjar perquè hi ha un altre món obert. Torna al menú de SharedWorld i torna-ho a provar.",
+  "screen.sharedworld.hosting_world_open_abandoned": "Minecraft no ha pogut obrir aquest món, així que s'ha cancel·lat l'allotjament i el món queda lliure per als altres. Si es va jugar per última vegada en una versió més nova de Minecraft, allotja'l des d'aquesta versió.",
   "screen.sharedworld.hosting_invalid_custom_address": "L'adreça de connexió personalitzada no és vàlida. Corregeix-la a Configuració → Avançat i torna-ho a provar.",
   "screen.sharedworld.hosting_needs_e4mc_or_custom_address": "Per allotjar cal el mod e4mc, o una adreça de connexió personalitzada a Configuració → Avançat.",
   "screen.sharedworld.hosting_lost_authority_confirm": "Una altra persona ha passat a ser l'amfitrió abans que el teu joc pogués agafar el relleu. Torna-ho a provar d'aquí a un moment.",

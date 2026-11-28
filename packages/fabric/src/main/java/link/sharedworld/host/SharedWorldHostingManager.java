@@ -233,10 +233,25 @@ public final class SharedWorldHostingManager {
         default boolean isForeignServerOpen(Path expectedWorkingCopy) {
             return false;
         }
+
+        /**
+         * Whether vanilla gave up on the world this attempt asked it to open: no
+         * server ever started and the player is back on a menu (an error screen
+         * they backed out of, e.g. a world too new for this Minecraft). 1.20.x has
+         * no failure callback, so this is the only signal; without it the attempt
+         * stayed in OPENING_WORLD and its startup heartbeat held the world forever.
+         */
+        default boolean hasAbandonedWorldOpen() {
+            return false;
+        }
     }
 
     private static final class MinecraftClientWorldGate implements ClientWorldGate {
+        /** Menus vanilla lands on after abandoning an open; held this long so the hand-off frame never counts. */
+        private static final long ABANDONED_OPEN_MENU_MS = 3_000L;
+
         private final java.util.concurrent.atomic.AtomicBoolean worldOpenInFlight;
+        private long onMenuSinceMs;
 
         private MinecraftClientWorldGate(java.util.concurrent.atomic.AtomicBoolean worldOpenInFlight) {
             this.worldOpenInFlight = worldOpenInFlight;
@@ -256,6 +271,32 @@ public final class SharedWorldHostingManager {
                 return true;
             }
             return this.worldOpenInFlight.get();
+        }
+
+        @Override
+        public boolean hasAbandonedWorldOpen() {
+            Minecraft minecraft = Minecraft.getInstance();
+            boolean nothingOpen = !minecraft.hasSingleplayerServer() && minecraft.level == null && minecraft.getConnection() == null;
+            if (!this.worldOpenInFlight.get() || !nothingOpen || !isMenu(link.sharedworld.versioned.ClientCompat.currentScreen(minecraft))) {
+                this.onMenuSinceMs = 0L;
+                return false;
+            }
+            long now = System.currentTimeMillis();
+            if (this.onMenuSinceMs == 0L) {
+                this.onMenuSinceMs = now;
+            }
+            if (now - this.onMenuSinceMs < ABANDONED_OPEN_MENU_MS) {
+                return false;
+            }
+            this.worldOpenInFlight.set(false);
+            this.onMenuSinceMs = 0L;
+            return true;
+        }
+
+        private static boolean isMenu(Screen screen) {
+            return screen instanceof net.minecraft.client.gui.screens.TitleScreen
+                    || screen instanceof net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen
+                    || (screen != null && screen.getClass().getName().startsWith("link.sharedworld."));
         }
 
         @Override
@@ -453,6 +494,13 @@ public final class SharedWorldHostingManager {
             // The open integrated server is not this attempt's managed working copy; the player's
             // own world must never be published or otherwise touched; fail the attempt instead.
             fail(SharedWorldText.string("screen.sharedworld.hosting_foreign_world_open"), null);
+            return true;
+        }
+        if (this.clientWorldGate.hasAbandonedWorldOpen()) {
+            // No server ever ran on the working copy, so the local-changes marker
+            // (which guards a running server's edits) would only misreport it.
+            clearLocalChangesMarker(this.world.id());
+            fail(SharedWorldText.string("screen.sharedworld.hosting_world_open_abandoned"), null);
             return true;
         }
         if (!minecraft.hasSingleplayerServer()) {

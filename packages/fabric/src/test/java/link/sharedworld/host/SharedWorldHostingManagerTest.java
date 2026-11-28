@@ -2127,6 +2127,32 @@ final class SharedWorldHostingManagerTest {
     }
 
     @Test
+    void anOpenVanillaAbandonedEndsTheAttemptAndFreesTheWorld() throws Exception {
+        LeaseRuntimeState leaseState = new LeaseRuntimeState("world-1", 7L, "token-7", 90_000L);
+        try (HeartbeatTestServer server = new HeartbeatTestServer(leaseState)) {
+            ManualExecutor background = new ManualExecutor();
+            ManualExecutor mainThread = new ManualExecutor();
+            FakeClientWorldGate gate = new FakeClientWorldGate(false);
+            ManagedWorldStore worldStore = new ManagedWorldStore(this.tempDir.resolve("managed-abandoned-open"));
+            SharedWorldHostingManager manager = managerWithGate(apiClient(server.baseUrl()), worldStore, background, mainThread, gate);
+            primeStartup(manager, world("world-1", "Handoff World"), 7L, SharedWorldHostingManager.StartupMode.NORMAL);
+            setField(manager, "phase", SharedWorldHostingManager.Phase.OPENING_WORLD);
+            worldStore.markLocalChanges("world-1", HOST_UUID, "2026-11-28T14:37:41Z");
+
+            // Vanilla refused the world (a save from a newer Minecraft) and the
+            // player backed out to a menu: no server ever ran.
+            gate.abandonedWorldOpen = true;
+            manager.tick(null);
+
+            assertEquals(SharedWorldHostingManager.Phase.ERROR, manager.phase());
+            assertNull(worldStore.localChanges("world-1"), "no server touched the copy, so nothing is left to publish");
+            background.runAll();
+            mainThread.runAll();
+            assertEquals(1, leaseState.releaseCount(), "the world is released for others");
+        }
+    }
+
+    @Test
     void beginHostingReentryReleasesADuplicateAssignmentInsteadOfLeakingIt() throws Exception {
         // The backend issued a fresh epoch-8 lease while the local attempt is
         // still running with epoch 7: the duplicate must be released.
@@ -2235,6 +2261,7 @@ final class SharedWorldHostingManagerTest {
         private boolean worldOpen;
         private boolean safeToDisconnect = true;
         private boolean foreignServerOpen;
+        private boolean abandonedWorldOpen;
         private int disconnectRequests;
 
         private FakeClientWorldGate(boolean worldOpen) {
@@ -2244,6 +2271,11 @@ final class SharedWorldHostingManagerTest {
         @Override
         public boolean isForeignServerOpen(Path expectedWorkingCopy) {
             return this.foreignServerOpen;
+        }
+
+        @Override
+        public boolean hasAbandonedWorldOpen() {
+            return this.abandonedWorldOpen;
         }
 
         @Override
