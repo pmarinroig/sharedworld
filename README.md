@@ -1,8 +1,8 @@
 # SharedWorld
 
-A Minecraft mod for sharing one world with your friends, without a server.
-Whoever is online hosts it from their own game. When they leave, the next
-friend to join picks it up, with everything saved.
+A Minecraft mod for playing with your friends without a dedicated server.
+The worlds are saved on Google Drive or an S3 bucket, so anyone in the group
+can join at any time without relying on the server owner.
 
 [Modrinth](https://modrinth.com/mod/sharedworld) · [CurseForge](https://www.curseforge.com/projects/1504501) · [sharedworld.net](https://sharedworld.net)
 
