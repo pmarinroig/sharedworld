@@ -1,49 +1,53 @@
 # SharedWorld
 
-Keep a Minecraft world going with friends without running a dedicated server.
+A Minecraft mod for sharing one world with your friends, without a server.
+Whoever is online hosts it from their own game. When they leave, the next
+friend to join picks it up, with everything saved.
+
+[Modrinth](https://modrinth.com/mod/sharedworld) · [CurseForge](https://www.curseforge.com/projects/1504501) · [sharedworld.net](https://sharedworld.net)
+
+## How it works
+
+- Turn a singleplayer world (or a new one) into a shared world and invite
+  your friends with a code.
+- The first friend in hosts it from their own game. The others join through
+  [e4mc](https://modrinth.com/mod/e4mc), or through an address you set
+  yourself (Tailscale, Radmin VPN, port forwarding).
+- The world is saved to the owner's Google Drive or S3 bucket while you play
+  and when the host leaves, so anyone in the group can host it next.
 
 ## Install
 
-SharedWorld currently supports Fabric on Minecraft `1.20`-`1.20.1`, `1.21`-`1.21.11`, and `26.1`-`26.3`.
+Get it from Modrinth or CurseForge, which install the dependencies for you.
 
-To use it, install:
+| Loader | Minecraft |
+| --- | --- |
+| Fabric | 1.20-1.20.1, 1.21-1.21.1, 1.21.6-1.21.11, 26.1-26.3 |
+| NeoForge | 1.21-1.21.1, 1.21.6-1.21.11 |
+| Forge | 1.20.1 |
 
-- SharedWorld
-- Fabric API
-- `e4mc 6.2.1` (Minecraft 26.x needs the `-fabric-modern` variant)
+Fabric needs Fabric API. e4mc is how friends connect without any setup; if
+you'd rather use your own address, set it under Settings → Advanced in
+SharedWorld and e4mc isn't needed.
 
-If you create a SharedWorld, you will also need to link Google Drive so the mod
-can store that world's backups and handoff data in the app data folder.
-The mod only has access to its own app data folder, not your entire drive.
+## Storage
 
-## Usage
+Each world lives in its owner's storage:
 
-Create or open your world, then use the SharedWorld screen in-game to turn it
-into a shared world.
+- **Google Drive**: SharedWorld only sees its own app folder, not the rest
+  of your Drive.
+- **An S3-compatible bucket** (Cloudflare R2, Backblaze B2, ...): no Google
+  account needed.
 
-When one player leaves, another player can take over hosting and keep the same
-world going. Friends connect through `e4mc`, so the active host can play from
-their own client instead of keeping a dedicated server online.
-
-The backend is public and can be self-hosted.
-
-## Privacy
-
-The public site is published at
-[`https://sharedworld.net`](https://sharedworld.net)
-
-The privacy policy lives at
-[`https://sharedworld.net/privacy`](https://sharedworld.net/privacy)
-and explains how SharedWorld uses Google Drive app data and session data.
-
-The terms of service live at
-[`https://sharedworld.net/terms`](https://sharedworld.net/terms)
+How data is handled: [privacy policy](https://sharedworld.net/privacy) ·
+[terms of service](https://sharedworld.net/terms)
 
 ## Contributing
 
 Contributions are welcome.
 
-## Github Issues
+## GitHub issues
+
 This is a free-time project, so a bit of effort on your end helps a lot:
 - First try updating the mod to see if the issue is resolved.
 - Include relevant information, like MC version, mod version and logs.
