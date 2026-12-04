@@ -36,6 +36,18 @@ public final class E4mcDomainTracker {
         pinned = true;
     }
 
+    /**
+     * Hosting over a transport that is not e4mc (Safra) and whose join target is not ready yet:
+     * ignore every e4mc capture until {@link #pinJoinTarget(String)} supplies the real target.
+     * Without this the e4mc tunnel that opens alongside the world would win the race and be
+     * reported to the backend as the world's join target.
+     */
+    public static void pinPending() {
+        currentJoinTarget = null;
+        pendingSuppressedMessageTarget = null;
+        pinned = true;
+    }
+
     public static void captureAssignedDomain(String joinTarget) {
         if (pinned || joinTarget == null || joinTarget.isBlank()) {
             return;

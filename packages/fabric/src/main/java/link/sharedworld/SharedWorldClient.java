@@ -176,6 +176,8 @@ public final class SharedWorldClient {
     public static void onEndClientTick(Minecraft client) {
         reconcileTrackedGuestSession(client);
         hostingManager.tick(client);
+        // Safra's host tunnel notices the world closing or the LAN port changing on its own tick.
+        link.sharedworld.integration.SafraTransport.tick(client);
         releaseCoordinator.tick(client);
         presenceManager.tick(client);
         guestRuntimeWatcher.tick(client);
@@ -198,6 +200,8 @@ public final class SharedWorldClient {
 
     /** Loader event: the PLAY connection went down (any thread). */
     public static void onPlayDisconnectEvent(ClientPacketListener handler, Minecraft client) {
+        // A guest's Safra tunnel is bound to the session that just ended; drop it before the next join.
+        link.sharedworld.integration.SafraTransport.closeGuestProxy();
         SharedWorldPlaySessionTracker.ActiveWorldSession activeSession = PLAY_SESSION_TRACKER.currentSession(handler);
         if (client.isSameThread()) {
             onPlayDisconnect(client, handler, activeSession);
@@ -208,6 +212,7 @@ public final class SharedWorldClient {
 
     /** Loader event: the client process is shutting down. */
     public static void onClientStopping(Minecraft client) {
+        link.sharedworld.integration.SafraTransport.shutdown();
         releaseCoordinator.onClientStopping(client);
         PLAY_SESSION_TRACKER.clear();
         SharedWorldDevSessionBridge.clear();

@@ -129,6 +129,8 @@
   "screen.sharedworld.hosting_world_open_abandoned": "Minecraft no pudo abrir este mundo, así que se canceló el alojamiento y el mundo queda libre para los demás. Si se jugó por última vez en una versión más nueva de Minecraft, alójalo desde esa versión.",
   "screen.sharedworld.hosting_invalid_custom_address": "La dirección de conexión personalizada no es válida. Corrígela en Ajustes → Avanzado e inténtalo de nuevo.",
   "screen.sharedworld.hosting_needs_e4mc_or_custom_address": "Para hospedar hace falta el mod e4mc, o una dirección de conexión personalizada en Ajustes → Avanzado.",
+  "screen.sharedworld.hosting_safra_unavailable": "Este equipo está configurado para hospedar mediante Safra, pero el mod Safra no está cargado. Instálalo, o pon hosting.transport en \"auto\" en sharedworld-client.json.",
+  "screen.sharedworld.hosting_safra_failed": "Safra no pudo abrir un túnel P2P para este mundo.",
   "screen.sharedworld.hosting_lost_authority_confirm": "Otra persona pasó a ser el anfitrión antes de que tu juego pudiera tomar el relevo. Inténtalo de nuevo en un momento.",
   "screen.sharedworld.hosting_lost_authority_live": "Otra persona pasó a ser el anfitrión, así que tu juego dejó de hospedar. Todo lo guardado hasta el momento está a salvo.",
   "screen.sharedworld.hosting_lost_authority_upload": "Otra persona pasó a ser el anfitrión mientras tu juego subía cambios, así que la subida se detuvo. El mundo continuará desde el último guardado completado.",

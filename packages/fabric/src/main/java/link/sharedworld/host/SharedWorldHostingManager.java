@@ -11,6 +11,7 @@ import link.sharedworld.api.SharedWorldModels.SnapshotManifestDto;
 import link.sharedworld.api.SharedWorldModels.WorldRuntimeStatusDto;
 import link.sharedworld.api.SharedWorldModels.WorldSummaryDto;
 import link.sharedworld.integration.E4mcDomainTracker;
+import link.sharedworld.integration.SafraTransport;
 import link.sharedworld.progress.SharedWorldProgressState;
 import link.sharedworld.sync.ManagedWorldStore;
 import link.sharedworld.sync.WorldSyncProgress;
@@ -131,6 +132,11 @@ public final class SharedWorldHostingManager {
             () -> link.sharedworld.SharedWorldClientConfigStore.shared().customJoinAddress();
     private volatile java.util.function.BooleanSupplier e4mcAvailable =
             () -> link.sharedworld.SharedWorldClient.isE4mcInstalled();
+    /** 0.6.0 transport selection: Safra when it is installed, unless the player pinned e4mc. */
+    private volatile java.util.function.Supplier<JoinTransportPolicy.Preference> transportPreference =
+            () -> link.sharedworld.SharedWorldClientConfigStore.shared().joinTransportPreference();
+    /** Test seam over the Safra mod-presence probe. */
+    private volatile java.util.function.BooleanSupplier safraAvailable = SafraTransport::available;
     private volatile boolean immediateHeartbeatRequested;
     private volatile long lastGameRulesLocalPollAt;
     private volatile StartupMode startupMode = StartupMode.NORMAL;
@@ -378,13 +384,21 @@ public final class SharedWorldHostingManager {
         // publish; fail while the launching screen is still up rather than
         // after the snapshot has been downloaded and the world has loaded.
         // publishIfNeeded re-checks at publish time as the safety net.
-        switch (CustomJoinAddressPolicy.publishMode(this.customJoinAddressResolver.get(), this.e4mcAvailable.getAsBoolean())) {
+        switch (JoinTransportPolicy.choose(
+                this.customJoinAddressResolver.get(),
+                this.transportPreference.get(),
+                this.e4mcAvailable.getAsBoolean(),
+                this.safraAvailable.getAsBoolean())) {
             case FAIL_INVALID_ADDRESS -> {
                 fail(SharedWorldText.string("screen.sharedworld.hosting_invalid_custom_address"), null);
                 return;
             }
-            case FAIL_NEEDS_E4MC_OR_ADDRESS -> {
+            case FAIL_NEEDS_E4MC_OR_SAFRA -> {
                 fail(SharedWorldText.string("screen.sharedworld.hosting_needs_e4mc_or_custom_address"), null);
+                return;
+            }
+            case FAIL_SAFRA_UNAVAILABLE -> {
+                fail(SharedWorldText.string("screen.sharedworld.hosting_safra_unavailable"), null);
                 return;
             }
             default -> {
@@ -602,6 +616,16 @@ public final class SharedWorldHostingManager {
     /** Test seam over the e4mc mod-presence probe. */
     void setE4mcAvailableSupplier(java.util.function.BooleanSupplier supplier) {
         this.e4mcAvailable = Objects.requireNonNull(supplier, "supplier");
+    }
+
+    /** Test seam over the configured transport preference. */
+    void setTransportPreferenceResolver(java.util.function.Supplier<JoinTransportPolicy.Preference> resolver) {
+        this.transportPreference = Objects.requireNonNull(resolver, "resolver");
+    }
+
+    /** Test seam over the Safra mod-presence probe. */
+    void setSafraAvailableSupplier(java.util.function.BooleanSupplier supplier) {
+        this.safraAvailable = Objects.requireNonNull(supplier, "supplier");
     }
 
     /** A pushed settings/membership change wants its heartbeat fetch now. */
@@ -965,24 +989,39 @@ public final class SharedWorldHostingManager {
             return;
         }
         String customJoinAddress = CustomJoinAddressPolicy.normalize(this.customJoinAddressResolver.get());
-        switch (CustomJoinAddressPolicy.publishMode(customJoinAddress, this.e4mcAvailable.getAsBoolean())) {
+        JoinTransportPolicy.Transport transport = JoinTransportPolicy.choose(
+                customJoinAddress,
+                this.transportPreference.get(),
+                this.e4mcAvailable.getAsBoolean(),
+                this.safraAvailable.getAsBoolean());
+        switch (transport) {
             case FAIL_INVALID_ADDRESS -> {
                 fail(SharedWorldText.string("screen.sharedworld.hosting_invalid_custom_address"), null);
                 return;
             }
-            case FAIL_NEEDS_E4MC_OR_ADDRESS -> {
+            case FAIL_NEEDS_E4MC_OR_SAFRA -> {
                 fail(SharedWorldText.string("screen.sharedworld.hosting_needs_e4mc_or_custom_address"), null);
                 return;
             }
-            case E4MC -> customJoinAddress = null;
+            case FAIL_SAFRA_UNAVAILABLE -> {
+                fail(SharedWorldText.string("screen.sharedworld.hosting_safra_unavailable"), null);
+                return;
+            }
+            case E4MC, SAFRA -> customJoinAddress = null;
             case CUSTOM_ADDRESS -> {
             }
+        }
+        if (transport == JoinTransportPolicy.Transport.SAFRA) {
+            // Safra's share code replaces e4mc's domain, and it arrives a moment after the world is
+            // published. Pin the tracker first so an e4mc tunnel that opens in the meantime cannot
+            // win the race and get reported to the backend as the join target.
+            E4mcDomainTracker.pinPending();
         }
         if (!server.isPublished()) {
             setPhase(Phase.PUBLISHING);
             // A custom join address publishes on its port so guests can dial it
             // directly (VPN-style setups); otherwise any free port works, since
-            // guests will go through the e4mc tunnel.
+            // guests will go through the e4mc or Safra tunnel.
             int port = customJoinAddress != null
                     ? CustomJoinAddressPolicy.port(customJoinAddress)
                     : HttpUtil.getAvailablePort();
@@ -993,7 +1032,19 @@ public final class SharedWorldHostingManager {
                 return;
             }
         }
-        if (customJoinAddress != null) {
+        if (transport == JoinTransportPolicy.Transport.SAFRA) {
+            // Same contract as the custom-address path: pin before entering the wait phase, so
+            // driveJoinTargetAcquisition picks the share code up on the next tick.
+            SafraTransport.startHosting(
+                    server.getPort(),
+                    this.world.name(),
+                    code -> E4mcDomainTracker.pinJoinTarget(code),
+                    error -> dispatchToMainThread(() -> fail(
+                            SharedWorldText.string("screen.sharedworld.hosting_safra_failed")
+                                    + (error.getMessage() == null ? "" : " " + error.getMessage()),
+                            null)));
+            setPhase(Phase.WAITING_FOR_E4MC);
+        } else if (customJoinAddress != null) {
             // Pin before entering the wait phase: driveJoinTargetAcquisition
             // picks it up on the next tick and e4mc can never overwrite it.
             E4mcDomainTracker.pinJoinTarget(customJoinAddress);

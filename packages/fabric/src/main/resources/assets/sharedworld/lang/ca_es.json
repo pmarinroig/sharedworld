@@ -129,6 +129,8 @@
   "screen.sharedworld.hosting_world_open_abandoned": "Minecraft no ha pogut obrir aquest món, així que s'ha cancel·lat l'allotjament i el món queda lliure per als altres. Si es va jugar per última vegada en una versió més nova de Minecraft, allotja'l des d'aquesta versió.",
   "screen.sharedworld.hosting_invalid_custom_address": "L'adreça de connexió personalitzada no és vàlida. Corregeix-la a Configuració → Avançat i torna-ho a provar.",
   "screen.sharedworld.hosting_needs_e4mc_or_custom_address": "Per allotjar cal el mod e4mc, o una adreça de connexió personalitzada a Configuració → Avançat.",
+  "screen.sharedworld.hosting_safra_unavailable": "Aquest equip està configurat per allotjar mitjançant Safra, però el mod Safra no està carregat. Instal·la'l, o posa hosting.transport a \"auto\" a sharedworld-client.json.",
+  "screen.sharedworld.hosting_safra_failed": "Safra no ha pogut obrir un túnel P2P per a aquest món.",
   "screen.sharedworld.hosting_lost_authority_confirm": "Una altra persona ha passat a ser l'amfitrió abans que el teu joc pogués agafar el relleu. Torna-ho a provar d'aquí a un moment.",
   "screen.sharedworld.hosting_lost_authority_live": "Una altra persona ha passat a ser l'amfitrió, així que el teu joc ha deixat d'hostatjar. Tot el que s'havia desat fins ara és segur.",
   "screen.sharedworld.hosting_lost_authority_upload": "Una altra persona ha passat a ser l'amfitrió mentre el teu joc pujava canvis, així que la pujada s'ha aturat. El món continuarà des de l'últim desament completat.",

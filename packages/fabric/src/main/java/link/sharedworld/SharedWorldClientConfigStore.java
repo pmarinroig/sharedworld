@@ -74,6 +74,21 @@ public final class SharedWorldClientConfigStore {
         save();
     }
 
+    /**
+     * Which transport publishes this computer's worlds: "auto" (Safra when installed, otherwise
+     * e4mc), "e4mc", or "safra". Per-computer, never synced.
+     */
+    public synchronized link.sharedworld.host.JoinTransportPolicy.Preference joinTransportPreference() {
+        return link.sharedworld.host.JoinTransportPolicy.parsePreference(this.state.hosting.transport);
+    }
+
+    public synchronized void setJoinTransportPreference(link.sharedworld.host.JoinTransportPolicy.Preference preference) {
+        this.state.hosting.transport = preference == null
+                ? null
+                : preference.name().toLowerCase(java.util.Locale.ROOT);
+        save();
+    }
+
     /** Account deletion: revert to defaults in memory only (the file is deleted separately). */
     public synchronized void resetForAccountDeletion() {
         this.state = new ClientConfig();
@@ -192,6 +207,8 @@ public final class SharedWorldClientConfigStore {
 
     private static final class HostingConfig {
         private String customJoinAddress;
+        /** "auto" (default), "e4mc" or "safra" — see JoinTransportPolicy.Preference. */
+        private String transport;
     }
 
     private static final class BackendConfig {
