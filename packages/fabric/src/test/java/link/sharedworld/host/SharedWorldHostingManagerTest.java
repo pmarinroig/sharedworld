@@ -2206,6 +2206,7 @@ final class SharedWorldHostingManagerTest {
                     worldId -> false
             );
             manager.setE4mcAvailableSupplier(() -> false);
+            manager.setTransportPreferenceResolver(() -> JoinTransportPolicy.Preference.AUTO);
             java.util.concurrent.atomic.AtomicReference<String> address = new java.util.concurrent.atomic.AtomicReference<>();
             manager.setCustomJoinAddressResolver(address::get);
 

@@ -18,6 +18,16 @@ public final class SharedWorldConnector {
 
     public static void connect(Screen parent, String target, String worldId, String worldName, long runtimeEpoch, Consumer<Throwable> failureHandler) {
         Objects.requireNonNull(failureHandler, "failureHandler");
+        // A Safra share code is not a dialable address: open the P2P tunnel first, then connect to
+        // the loopback port it hands back. Off-thread because the rendezvous round trip blocks.
+        if (SafraTransport.isSafraTarget(target)) {
+            SafraTransport.prepareGuestTarget(
+                    target,
+                    localAddress -> runOnClientThread(
+                            () -> connect(parent, localAddress, worldId, worldName, runtimeEpoch, failureHandler)),
+                    error -> runOnClientThread(() -> failureHandler.accept(error)));
+            return;
+        }
         Minecraft minecraft = Minecraft.getInstance();
         connect(parent, target, worldId, worldName, runtimeEpoch, minecraft, link.sharedworld.versioned.ConnectCompat::startConnecting, (currentParent, error) -> failureHandler.accept(error));
     }
@@ -50,6 +60,15 @@ public final class SharedWorldConnector {
     @FunctionalInterface
     interface ConnectStarter {
         void start(Screen parent, Minecraft minecraft, String target, String worldId, String worldName);
+    }
+
+    /** Hops back to the client thread; a no-op-or-drop is safer than an NPE during shutdown. */
+    private static void runOnClientThread(Runnable runnable) {
+        Minecraft minecraft = Minecraft.getInstance();
+        if (minecraft == null) {
+            return;
+        }
+        minecraft.execute(runnable);
     }
 
     @FunctionalInterface

@@ -129,6 +129,8 @@
   "screen.sharedworld.hosting_world_open_abandoned": "Minecraft couldn't open this world, so hosting was cancelled and the world is free for others. If it was last played on a newer Minecraft version, host it from that version.",
   "screen.sharedworld.hosting_invalid_custom_address": "The custom join address isn't valid. Fix it under Settings → Advanced and try again.",
   "screen.sharedworld.hosting_needs_e4mc_or_custom_address": "Hosting needs the e4mc mod, or a custom join address set under Settings → Advanced.",
+  "screen.sharedworld.hosting_safra_unavailable": "This computer is set to host through Safra, but the Safra mod isn't loaded. Install Safra, or set hosting.transport to \"auto\" in sharedworld-client.json.",
+  "screen.sharedworld.hosting_safra_failed": "Safra couldn't open a P2P tunnel for this world.",
   "screen.sharedworld.hosting_lost_authority_confirm": "Someone else became the host before your game could take over. Try again in a moment.",
   "screen.sharedworld.hosting_lost_authority_live": "Someone else took over hosting, so your game stopped hosting. Everything up to the last save is safe.",
   "screen.sharedworld.hosting_lost_authority_upload": "Someone else took over hosting while your game was uploading, so the upload stopped. The world will continue from the last completed save.",
