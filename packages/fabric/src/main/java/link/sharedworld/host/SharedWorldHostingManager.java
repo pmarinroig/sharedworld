@@ -14,6 +14,7 @@ import link.sharedworld.integration.E4mcDomainTracker;
 import link.sharedworld.integration.SafraTransport;
 import link.sharedworld.progress.SharedWorldProgressState;
 import link.sharedworld.sync.ManagedWorldStore;
+import link.sharedworld.sync.PlayerDataIdentityMigration;
 import link.sharedworld.sync.WorldSyncProgress;
 import link.sharedworld.sync.WorldSyncCoordinator;
 import link.sharedworld.sync.WorldSyncProgressListener;
@@ -22,6 +23,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.server.IntegratedServer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.HttpUtil;
+import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -97,6 +99,10 @@ public final class SharedWorldHostingManager {
     private final AtomicBoolean cancelDisconnectIssued = new AtomicBoolean();
     private final AtomicLong heartbeatInFlight = new AtomicLong();
     private volatile Phase phase = Phase.IDLE;
+    /** The integrated server this manager published, used for world-relative repairs. */
+    private volatile IntegratedServer publishedServer;
+    /** One playerdata identity repair per host session; it is monotonic and idempotent. */
+    private boolean playerDataIdentityMigrated;
     private volatile String errorMessage;
     private volatile WorldSummaryDto world;
     private volatile String hostPlayerUuid;
@@ -1032,6 +1038,7 @@ public final class SharedWorldHostingManager {
                 return;
             }
         }
+        this.publishedServer = server;
         if (transport == JoinTransportPolicy.Transport.SAFRA) {
             // Same contract as the custom-address path: pin before entering the wait phase, so
             // driveJoinTargetAcquisition picks the share code up on the next tick.
@@ -1174,6 +1181,10 @@ public final class SharedWorldHostingManager {
             saveHostRecoveryMarker();
             this.gameRulesSync.rebaselineForNewLiveSession();
             SharedWorldDevSessionBridge.setHostingSharedWorld(true, this.world.ownerUuid());
+            // A new live session may host a world the player has not hosted since the identity
+            // repair landed, so allow it to run again for this session.
+            this.playerDataIdentityMigrated = false;
+            migratePlayerDataIdentitiesOnce();
             this.events.onHostSessionLive(this.world.id(), this.world.name());
             setPhase(Phase.RUNNING);
         }
@@ -1205,6 +1216,37 @@ public final class SharedWorldHostingManager {
         if (!grants.equals(SharedWorldDevSessionBridge.hostedMemberGrants())) {
             SharedWorldDevSessionBridge.setHostedMemberGrants(grants);
             this.events.onHostedMemberPermissionsChanged();
+        }
+        SharedWorldMemberIdentities.update(memberships);
+        migratePlayerDataIdentitiesOnce();
+    }
+
+    /**
+     * Guests used to join unauthenticated, so their progress in a shared world lived under an
+     * offline UUID while their own machine stored the same player under the account UUID. Now
+     * that the hosted server authenticates logins, fold the offline files onto the canonical ones
+     * once per host session — otherwise the fix itself would look like "new player, empty
+     * inventory" to anyone who had already played.
+     */
+    private void migratePlayerDataIdentitiesOnce() {
+        if (this.playerDataIdentityMigrated) {
+            return;
+        }
+        IntegratedServer server = this.publishedServer;
+        if (server == null) {
+            return;
+        }
+        this.playerDataIdentityMigrated = true;
+        try {
+            Path worldDirectory = server.getWorldPath(LevelResource.ROOT);
+            for (PlayerDataIdentityMigration.Migrated migrated : PlayerDataIdentityMigration.migrateInWorld(
+                    worldDirectory, SharedWorldMemberIdentities.identities())) {
+                LOGGER.info(
+                        "SharedWorld repaired playerdata identity for {} ({} -> {}): {}",
+                        migrated.playerName(), migrated.fromUuid(), migrated.toUuid(), migrated.files());
+            }
+        } catch (IOException exception) {
+            LOGGER.warn("SharedWorld could not repair offline playerdata identities", exception);
         }
     }
 
