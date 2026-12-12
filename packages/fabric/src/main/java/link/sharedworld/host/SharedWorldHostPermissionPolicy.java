@@ -14,9 +14,10 @@ public final class SharedWorldHostPermissionPolicy {
 
     /**
      * Permission tier of a connecting profile while hosting: the world owner keeps
-     * full owner permissions, members with the command grant get operator-level
-     * permissions, and everyone else (members without the grant, non-members,
-     * unparseable profiles) stays a regular player.
+     * full owner permissions unless they turned their own commands off, members
+     * with the command grant get operator-level permissions, and everyone else
+     * (members without the grant, non-members, unparseable profiles) stays a
+     * regular player.
      */
     public enum Tier {
         OWNER,
@@ -44,7 +45,9 @@ public final class SharedWorldHostPermissionPolicy {
             java.util.Map<String, MemberCommandGrant> memberGrants
     ) {
         if (hasSharedWorldOwnerPermissions(hostingSharedWorld, requestedProfileUuid, sharedWorldOwnerUuid)) {
-            return Tier.OWNER;
+            // Until the first heartbeat brings the grants, the owner keeps commands.
+            MemberCommandGrant ownGrant = memberGrants == null ? null : memberGrants.get(commandGrantKey(requestedProfileUuid));
+            return ownGrant != null && !ownGrant.canUseCommands() ? Tier.NONE : Tier.OWNER;
         }
         if (!hostingSharedWorld || requestedProfileUuid == null || requestedProfileUuid.isBlank() || memberGrants == null) {
             return Tier.NONE;

@@ -359,13 +359,10 @@ public final class SharedWorldCommands {
             source.sendFailure(Component.translatable("sharedworld.command.unknown_member", playerName));
             return null;
         }
-        if (CanonicalPlayerIdentity.sameUuid(member.get().playerUuid(), ownerUuid)) {
-            // The shared /op-deop message ("the owner always has command
-            // permissions") reads wrong as a ban refusal; the ban path
-            // (forbidSelf) explains the actual rule.
-            source.sendFailure(Component.translatable(forbidSelf
-                    ? "sharedworld.command.ban.cannot_target_owner"
-                    : "sharedworld.command.cannot_target_owner"));
+        // /op and /deop may target the owner (turning their own commands off,
+        // #40); /ban may not.
+        if (forbidSelf && CanonicalPlayerIdentity.sameUuid(member.get().playerUuid(), ownerUuid)) {
+            source.sendFailure(Component.translatable("sharedworld.command.ban.cannot_target_owner"));
             return null;
         }
         if (forbidSelf && CanonicalPlayerIdentity.sameUuid(member.get().playerUuid(), runner.getUUID().toString())) {

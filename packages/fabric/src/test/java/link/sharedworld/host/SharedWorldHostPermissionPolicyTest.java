@@ -49,14 +49,38 @@ final class SharedWorldHostPermissionPolicyTest {
     }
 
     @Test
-    void ownerTierBeatsAnyGrantEntry() {
+    void ownerWithCommandsOnKeepsTheOwnerTier() {
+        Map<String, MemberCommandGrant> grants = Map.of(
+                SharedWorldHostPermissionPolicy.commandGrantKey(OWNER_UUID),
+                new MemberCommandGrant(OWNER_UUID, "Owner", true)
+        );
+        assertEquals(
+                SharedWorldHostPermissionPolicy.Tier.OWNER,
+                SharedWorldHostPermissionPolicy.effectiveTier(true, OWNER_UUID, OWNER_UUID, grants)
+        );
+    }
+
+    @Test
+    void ownerWhoTurnedTheirCommandsOffIsARegularPlayer() {
         Map<String, MemberCommandGrant> grants = Map.of(
                 SharedWorldHostPermissionPolicy.commandGrantKey(OWNER_UUID),
                 new MemberCommandGrant(OWNER_UUID, "Owner", false)
         );
         assertEquals(
+                SharedWorldHostPermissionPolicy.Tier.NONE,
+                SharedWorldHostPermissionPolicy.effectiveTier(true, OWNER_UUID.replace("-", "").toUpperCase(), OWNER_UUID, grants)
+        );
+    }
+
+    @Test
+    void ownerKeepsTheOwnerTierBeforeAnyGrantsArrive() {
+        assertEquals(
                 SharedWorldHostPermissionPolicy.Tier.OWNER,
-                SharedWorldHostPermissionPolicy.effectiveTier(true, OWNER_UUID, OWNER_UUID, grants)
+                SharedWorldHostPermissionPolicy.effectiveTier(true, OWNER_UUID, OWNER_UUID, Map.of())
+        );
+        assertEquals(
+                SharedWorldHostPermissionPolicy.Tier.OWNER,
+                SharedWorldHostPermissionPolicy.effectiveTier(true, OWNER_UUID, OWNER_UUID, null)
         );
     }
 

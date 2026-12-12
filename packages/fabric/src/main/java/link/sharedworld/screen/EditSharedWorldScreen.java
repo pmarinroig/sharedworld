@@ -395,7 +395,7 @@ public final class EditSharedWorldScreen extends VersionedScreen {
                 detailX + 12,
                 detailY + 66,
                 Component.translatable("screen.sharedworld.members_commands"),
-                Component.translatable(this.isOwnerMembership(this.selectedMember) || this.selectedMember.canUseCommands()
+                Component.translatable(this.selectedMember.canUseCommands()
                         ? "screen.sharedworld.members_commands_allowed"
                         : "screen.sharedworld.members_commands_blocked").getString(),
                 84
@@ -503,7 +503,8 @@ public final class EditSharedWorldScreen extends VersionedScreen {
                     this.selectedMember != null && this.selectedMember.canUseCommands()
                             ? "screen.sharedworld.revoke_commands"
                             : "screen.sharedworld.allow_commands"));
-            this.secondaryButton.active = !this.loading && !this.actionInFlight && this.isOwner() && this.selectedMember != null && !this.isOwnerMembership(this.selectedMember);
+            // The owner can turn their own commands off too (#40), but never remove themselves.
+            this.secondaryButton.active = !this.loading && !this.actionInFlight && this.isOwner() && this.selectedMember != null;
             this.primaryButton.setMessage(Component.translatable(this.confirmKick
                     ? "screen.sharedworld.confirm_remove"
                     : "screen.sharedworld.remove_member"));
@@ -840,17 +841,18 @@ public final class EditSharedWorldScreen extends VersionedScreen {
 
     private void toggleSelectedMemberCommands() {
         WorldMembershipDto member = this.selectedMember;
-        if (member == null || this.isOwnerMembership(member) || !this.isOwner()) {
+        if (member == null || !this.isOwner()) {
             return;
         }
         boolean grantCommands = !member.canUseCommands();
+        boolean ownCommands = this.isOwnerMembership(member);
         this.actionInFlight = true;
         this.setStatusWarningKey("screen.sharedworld.edit_status_updating_permissions");
         this.dataController.setMemberCommandPermission(this.world.id(), member.playerUuid(), grantCommands, updated -> {
             this.actionInFlight = false;
-            this.setStatusSuccessKey(grantCommands
-                    ? "screen.sharedworld.edit_status_commands_allowed"
-                    : "screen.sharedworld.edit_status_commands_revoked");
+            this.setStatusSuccessKey(ownCommands
+                    ? (grantCommands ? "screen.sharedworld.edit_status_own_commands_allowed" : "screen.sharedworld.edit_status_own_commands_revoked")
+                    : (grantCommands ? "screen.sharedworld.edit_status_commands_allowed" : "screen.sharedworld.edit_status_commands_revoked"));
             // Owner-hosting shortcut: reach the live integrated server now rather
             // than on the next heartbeat echo.
             var hostingManager = SharedWorldClient.hostingManager();

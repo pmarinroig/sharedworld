@@ -94,14 +94,9 @@ pub async fn set_member_command_permission(
     can_use_commands: bool,
 ) -> HttpResult<WorldMembership> {
     let world = require_world_details(svc, world_id, &ctx.player_uuid).await?;
+    // The owner may target themselves too: turning their own commands off
+    // keeps a survival world fair for everyone (#40).
     require_owner(&world, ctx, "change member command permissions")?;
-    if target_player_uuid == world.summary.owner_uuid {
-        return Err(HttpError::new(
-            400,
-            "cannot_modify_owner",
-            "The SharedWorld owner always has full command permissions.",
-        ));
-    }
     if !svc
         .repository
         .set_membership_command_permission(world_id, target_player_uuid, can_use_commands)

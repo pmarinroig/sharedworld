@@ -189,6 +189,46 @@ impl sw_core::realtime::CoordinatorEffects for SeedLosingEffects {
 }
 
 #[tokio::test]
+async fn the_owner_can_turn_their_own_commands_off_and_the_host_is_told() {
+    let env = TestEnv::new().await;
+    let svc = &env.svc;
+    let now = time::now();
+    let created = worlds::create_world(
+        svc,
+        &owner(),
+        &CreateWorldRequest { name: Some(serde_json::json!("Fair Survival")), ..Default::default() },
+        now,
+    )
+    .await
+    .unwrap();
+    let wid = created.world.summary.id.clone();
+    let hb = HeartbeatRequest {
+        runtime_epoch: Some(created.initial_upload_assignment.runtime_epoch),
+        host_token: Some(created.initial_upload_assignment.host_token.clone()),
+        join_target: Some("join.example:25565".into()),
+        minecraft_version: Some("1.21.11".into()),
+    };
+    let owner_can_use_commands = || async {
+        session::heartbeat_host(svc, &owner(), &wid, &hb, now)
+            .await
+            .unwrap()
+            .memberships
+            .into_iter()
+            .find(|m| m.player_uuid == OWNER_UUID)
+            .expect("the owner is in the heartbeat memberships")
+            .can_use_commands
+    };
+    assert!(owner_can_use_commands().await, "a new world's owner starts with commands");
+
+    let off = members::set_member_command_permission(svc, &owner(), &wid, OWNER_UUID, false).await.unwrap();
+    assert!(!off.can_use_commands);
+    assert!(!owner_can_use_commands().await);
+
+    members::set_member_command_permission(svc, &owner(), &wid, OWNER_UUID, true).await.unwrap();
+    assert!(owner_can_use_commands().await);
+}
+
+#[tokio::test]
 async fn p8_create_whose_runtime_seed_loses_leaves_no_world_behind() {
     let env = TestEnv::new().await;
     env.realtime.registry.set_effects(std::sync::Arc::new(SeedLosingEffects));

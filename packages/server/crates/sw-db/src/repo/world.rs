@@ -468,8 +468,8 @@ impl Repository {
                 )?;
                 c.execute(
                     "world_memberships.insert_owner",
-                    "INSERT INTO world_memberships (world_id, player_uuid, player_name, role, joined_at, deleted_at)
-                     VALUES (?, ?, ?, 'owner', ?, NULL)",
+                    "INSERT INTO world_memberships (world_id, player_uuid, player_name, role, can_use_commands, joined_at, deleted_at)
+                     VALUES (?, ?, ?, 'owner', 1, ?, NULL)",
                     params![id2, actor.player_uuid, actor.player_name, now],
                 )?;
                 Ok(())

@@ -61,6 +61,12 @@ public final class SharedWorldE2eDriver {
         BAN_DRILL_AWAIT_SURVIVAL,
         WHITELIST_DRILL_AWAIT_COMMAND,
         WHITELIST_DRILL_AWAIT_BLOCKED,
+        OWNER_DEOP_DRILL_AWAIT_COMMAND,
+        OWNER_DEOP_DRILL_AWAIT_REVOKED,
+        OWNER_DEOP_DRILL_AWAIT_BLOCKED,
+        OWNER_REOP_DRILL_AWAIT_COMMAND,
+        OWNER_REOP_DRILL_AWAIT_RESTORED,
+        OWNER_REOP_DRILL_AWAIT_EFFECT,
         AWAIT_SHUTDOWN_COMMAND,
         EXTENDED_SESSION,
         BIGWORLD_SESSION,
@@ -203,6 +209,7 @@ public final class SharedWorldE2eDriver {
     private boolean driveLinkFetched;
     private boolean joinTargetInjected;
     private long drillSentAt;
+    private boolean ownerDrillThunderBefore;
     private boolean cancelDrillDone;
     private boolean opDrillRequested;
     private boolean opDrillAwaitingGrants;
@@ -695,7 +702,72 @@ public final class SharedWorldE2eDriver {
                     return;
                 }
                 this.markers.emit("whitelist-drill-blocked", null);
-                this.hostStep = HostStep.AWAIT_SHUTDOWN_COMMAND;
+                this.hostStep = HostStep.OWNER_DEOP_DRILL_AWAIT_COMMAND;
+            }
+            case OWNER_DEOP_DRILL_AWAIT_COMMAND -> {
+                // #40: the owner turns their own commands off with the real
+                // in-game /deop; a vanilla admin command must then be refused.
+                if (minecraft.player == null) {
+                    return;
+                }
+                if ("owner-deop-drill".equals(this.commands.poll())) {
+                    minecraft.player.connection.sendCommand("deop " + minecraft.player.getName().getString());
+                    this.markers.emit("owner-deop-sent", null);
+                    this.hostStep = HostStep.OWNER_DEOP_DRILL_AWAIT_REVOKED;
+                }
+            }
+            case OWNER_DEOP_DRILL_AWAIT_REVOKED -> {
+                IntegratedServer server = minecraft.getSingleplayerServer();
+                if (minecraft.player == null || server == null || ownerCanUseCommands() != Boolean.FALSE) {
+                    return;
+                }
+                this.ownerDrillThunderBefore = server.overworld().isThundering();
+                minecraft.player.connection.sendCommand(ownerDrillWeatherCommand());
+                this.drillSentAt = System.currentTimeMillis();
+                this.markers.emit("owner-deop-revoked", null);
+                this.hostStep = HostStep.OWNER_DEOP_DRILL_AWAIT_BLOCKED;
+            }
+            case OWNER_DEOP_DRILL_AWAIT_BLOCKED -> {
+                if (System.currentTimeMillis() - this.drillSentAt < 3_000L) {
+                    return;
+                }
+                IntegratedServer server = minecraft.getSingleplayerServer();
+                if (server == null) {
+                    this.markers.emit("owner-deop-drill-failed", "server gone after the owner's /weather");
+                    return;
+                }
+                if (server.overworld().isThundering() != this.ownerDrillThunderBefore) {
+                    this.markers.emit("owner-deop-drill-failed", "the owner ran /weather with their commands off");
+                    return;
+                }
+                this.markers.emit("owner-deop-blocked", null);
+                this.hostStep = HostStep.OWNER_REOP_DRILL_AWAIT_COMMAND;
+            }
+            case OWNER_REOP_DRILL_AWAIT_COMMAND -> {
+                // With commands off the owner still manages members, so /op on
+                // themselves gives the commands back.
+                if (minecraft.player == null) {
+                    return;
+                }
+                if ("owner-reop-drill".equals(this.commands.poll())) {
+                    minecraft.player.connection.sendCommand("op " + minecraft.player.getName().getString());
+                    this.markers.emit("owner-reop-sent", null);
+                    this.hostStep = HostStep.OWNER_REOP_DRILL_AWAIT_RESTORED;
+                }
+            }
+            case OWNER_REOP_DRILL_AWAIT_RESTORED -> {
+                if (minecraft.player == null || ownerCanUseCommands() != Boolean.TRUE) {
+                    return;
+                }
+                minecraft.player.connection.sendCommand(ownerDrillWeatherCommand());
+                this.hostStep = HostStep.OWNER_REOP_DRILL_AWAIT_EFFECT;
+            }
+            case OWNER_REOP_DRILL_AWAIT_EFFECT -> {
+                IntegratedServer server = minecraft.getSingleplayerServer();
+                if (server != null && server.overworld().isThundering() != this.ownerDrillThunderBefore) {
+                    this.markers.emit("owner-reop-restored", null);
+                    this.hostStep = HostStep.AWAIT_SHUTDOWN_COMMAND;
+                }
             }
             case AWAIT_SHUTDOWN_COMMAND -> {
                 if ("shutdown".equals(this.commands.poll())) {
@@ -1499,6 +1571,19 @@ public final class SharedWorldE2eDriver {
                 this.bigWorldOpInFlight.set(false);
             }
         }, SharedWorldClient.ioExecutor());
+    }
+
+    /** The owner's own command grant as the host last heard it; null before the first heartbeat. */
+    private static Boolean ownerCanUseCommands() {
+        String ownerUuid = SharedWorldDevSessionBridge.hostingSharedWorldOwnerUuid();
+        MemberCommandGrant grant = ownerUuid == null ? null : SharedWorldDevSessionBridge.hostedMemberGrants()
+                .get(link.sharedworld.host.SharedWorldHostPermissionPolicy.commandGrantKey(ownerUuid));
+        return grant == null ? null : grant.canUseCommands();
+    }
+
+    /** A level-2 admin command whose effect the host can observe: flip the thunder. */
+    private String ownerDrillWeatherCommand() {
+        return this.ownerDrillThunderBefore ? "weather clear" : "weather thunder";
     }
 
     private static String firstNonOwnerMemberName() {
