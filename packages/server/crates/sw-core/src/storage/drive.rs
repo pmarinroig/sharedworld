@@ -33,6 +33,12 @@ const DEFAULT_REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
 const DEFAULT_RETRY_BASE_DELAY_MS: i64 = 750;
 const DEFAULT_RETRY_MAX_DELAY_MS: i64 = 8_000;
 const DEFAULT_MAX_UPLOAD_STARTS_PER_SECOND: i64 = 3;
+/// A Drive call reuses the stored access token until this close to expiry.
+const ACCESS_TOKEN_MIN_VALIDITY_MS: i64 = 60_000;
+/// Relay tokens expire with the access token they carry, and a guest pulling
+/// a big world works through one download plan for many minutes. A token
+/// with a minute left made every later blob of the plan fail with 401.
+const RELAY_ACCESS_TOKEN_MIN_VALIDITY_MS: i64 = 30 * 60_000;
 
 /// The terminal, actionable answer for a full Drive: shipped clients never
 /// retry a 403 and render this message verbatim.
@@ -175,20 +181,21 @@ impl GoogleDriveStorageProvider {
 
     // -- OAuth ---------------------------------------------------------------
 
-    /// Reuse the stored access token until a minute before expiry, else
-    /// refresh. An `invalid_grant` nulls the refresh token so the account
-    /// reports unhealthy and the client asks for a fresh connection.
+    /// Reuse the stored access token while it has at least `min_validity_ms`
+    /// left, else refresh. An `invalid_grant` nulls the refresh token so the
+    /// account reports unhealthy and the client asks for a fresh connection.
     async fn ensure_access_token(
         &self,
         account: &StorageAccountRecord,
         force_refresh: bool,
+        min_validity_ms: i64,
     ) -> DriveResult<String> {
         if !force_refresh {
             if let Some(token) = account.access_token.as_deref() {
                 let fresh = match account.token_expires_at.as_deref() {
                     None => true,
                     Some(at) => time::parse_iso(at)
-                        .is_some_and(|t| time::to_millis(t) > time::to_millis(time::now()) + 60_000),
+                        .is_some_and(|t| time::to_millis(t) > time::to_millis(time::now()) + min_validity_ms),
                 };
                 if fresh {
                     return Ok(token.to_string());
@@ -275,7 +282,7 @@ impl GoogleDriveStorageProvider {
         req: &DriveReq,
         retried: bool,
     ) -> DriveResult<Response> {
-        let token = self.ensure_access_token(account, retried).await?;
+        let token = self.ensure_access_token(account, retried, ACCESS_TOKEN_MIN_VALIDITY_MS).await?;
         let mut builder = self.http.request(req.method.clone(), &req.url);
         for (name, value) in &req.headers {
             builder = builder.header(*name, value.as_str());
@@ -850,7 +857,8 @@ impl crate::relay::RelayCapable for GoogleDriveStorageProvider {
         storage_keys: &[String],
     ) -> HttpResult<crate::relay::RelayGrant> {
         let account = self.require_account(binding).await?;
-        let access_token = self.ensure_access_token(&account, false).await?;
+        let access_token =
+            self.ensure_access_token(&account, false, RELAY_ACCESS_TOKEN_MIN_VALIDITY_MS).await?;
         // Re-read for the (possibly refreshed) expiry.
         let refreshed = self.repository.get_storage_account(&account.id).await?.unwrap_or(account);
         let expires_at_ms = refreshed

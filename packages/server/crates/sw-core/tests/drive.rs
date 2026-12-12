@@ -16,6 +16,7 @@ use futures::StreamExt;
 use parking_lot::Mutex;
 use sw_contracts::StorageProviderType;
 use sw_core::config::Config;
+use sw_core::relay::RelayCapable;
 use sw_core::storage::drive::GoogleDriveStorageProvider;
 use sw_core::storage::{
     BlobRange, PutBody, ResumableProbe, ResumableUploadCapable, StorageBinding, StorageProvider,
@@ -860,6 +861,29 @@ async fn a_401_triggers_one_token_refresh_and_a_retry() {
     assert_eq!(requests.len(), 2);
     assert_eq!(requests[1].auth.as_deref(), Some("Bearer refreshed-token"));
     assert_eq!(f.account().await.access_token.as_deref(), Some("refreshed-token"));
+}
+
+#[tokio::test]
+async fn a_relay_grant_refreshes_an_access_token_that_would_expire_mid_download() {
+    let f = Fixture::new().await;
+    f.seed_account_expiring(time::plus_ms_iso(time::now(), 5 * 60_000)).await;
+
+    let grant = f.provider.relay_grant(&f.binding, &["worlds/w1/a.bin".to_string()]).await.unwrap();
+
+    assert_eq!(f.fake.token_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(grant.access_token, "refreshed-token");
+    assert!(grant.access_token_expires_at_ms > time::to_millis(time::now()) + 50 * 60_000);
+}
+
+#[tokio::test]
+async fn a_relay_grant_reuses_an_access_token_with_most_of_its_life_left() {
+    let f = Fixture::new().await;
+    f.seed_account_expiring(time::plus_ms_iso(time::now(), 45 * 60_000)).await;
+
+    let grant = f.provider.relay_grant(&f.binding, &["worlds/w1/a.bin".to_string()]).await.unwrap();
+
+    assert_eq!(f.fake.token_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(grant.access_token, "valid-access-token");
 }
 
 #[tokio::test]
