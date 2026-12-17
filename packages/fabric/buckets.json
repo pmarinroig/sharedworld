@@ -238,7 +238,7 @@
       "project": "modern",
       "minecraftVersion": "26.3",
       "fabricApiVersion": "0.165.0+26.3",
-      "minecraftRange": ">=26.3 <27",
+      "minecraftRange": ">=26.3 <26.4",
       "claimedVersions": [
         "26.3"
       ],
