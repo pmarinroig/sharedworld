@@ -272,6 +272,7 @@ fn timing_constants_agree_with_the_mod() {
         "SharedWorldPresenceManager.java#PUSH_CONNECTED_HEARTBEAT_INTERVAL_MS",
         // Client-side debounce for detecting a world open vanilla abandoned.
         "host/SharedWorldHostingManager.java#ABANDONED_OPEN_MENU_MS",
+        "host/SharedWorldHostingManager.java#MANUAL_SAVE_MIN_INTERVAL_MS",
     ]
     .into_iter()
     .collect();
