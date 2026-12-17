@@ -67,6 +67,9 @@ public final class SharedWorldE2eDriver {
         OWNER_REOP_DRILL_AWAIT_COMMAND,
         OWNER_REOP_DRILL_AWAIT_RESTORED,
         OWNER_REOP_DRILL_AWAIT_EFFECT,
+        SAVE_DRILL_AWAIT_COMMAND,
+        SAVE_DRILL_AWAIT_SECOND_COMMAND,
+        SAVE_DRILL_AWAIT_REFUSAL,
         AWAIT_SHUTDOWN_COMMAND,
         EXTENDED_SESSION,
         BIGWORLD_SESSION,
@@ -766,6 +769,34 @@ public final class SharedWorldE2eDriver {
                 IntegratedServer server = minecraft.getSingleplayerServer();
                 if (server != null && server.overworld().isThundering() != this.ownerDrillThunderBefore) {
                     this.markers.emit("owner-reop-restored", null);
+                    this.hostStep = HostStep.SAVE_DRILL_AWAIT_COMMAND;
+                }
+            }
+            case SAVE_DRILL_AWAIT_COMMAND -> {
+                // /sharedworld save: the orchestrator watches the backend for
+                // the backup it must upload right away.
+                if (minecraft.player != null && "save-drill".equals(this.commands.poll())) {
+                    minecraft.player.connection.sendCommand("sharedworld save");
+                    this.markers.emit("save-drill-sent", null);
+                    this.hostStep = HostStep.SAVE_DRILL_AWAIT_SECOND_COMMAND;
+                }
+            }
+            case SAVE_DRILL_AWAIT_SECOND_COMMAND -> {
+                // A second save inside the one-minute floor must not start.
+                if (minecraft.player != null && "save-again-drill".equals(this.commands.poll())) {
+                    minecraft.player.connection.sendCommand("sharedworld save");
+                    this.drillSentAt = System.currentTimeMillis();
+                    this.hostStep = HostStep.SAVE_DRILL_AWAIT_REFUSAL;
+                }
+            }
+            case SAVE_DRILL_AWAIT_REFUSAL -> {
+                if (SharedWorldClient.hostingManager().phase() == SharedWorldHostingManager.Phase.SAVING) {
+                    this.markers.emit("save-drill-failed", "a second /sharedworld save started within a minute");
+                    this.hostStep = HostStep.AWAIT_SHUTDOWN_COMMAND;
+                    return;
+                }
+                if (System.currentTimeMillis() - this.drillSentAt >= 3_000L) {
+                    this.markers.emit("save-again-refused", null);
                     this.hostStep = HostStep.AWAIT_SHUTDOWN_COMMAND;
                 }
             }

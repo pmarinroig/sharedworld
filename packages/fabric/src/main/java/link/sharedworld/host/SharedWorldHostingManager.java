@@ -57,6 +57,8 @@ public final class SharedWorldHostingManager {
     /** Transient blips stay quiet; a save loop this many failures deep is announced in chat. */
     /** A failed autosave gets its next try after this long, never on the next tick. */
     static final long AUTOSAVE_FAILURE_RETRY_MS = 60_000L;
+    /** /sharedworld save starts at most one save per this long; autosaves are not counted. */
+    static final long MANUAL_SAVE_MIN_INTERVAL_MS = 60_000L;
     private static final int GENERIC_AUTOSAVE_ANNOUNCE_THRESHOLD = 3;
     /** While a failure episode lasts, remind the host in chat this often so one scrolled-away line can't cost hours of play. */
     private static final long AUTOSAVE_REANNOUNCE_INTERVAL_MS = 30 * 60_000L;
@@ -118,6 +120,8 @@ public final class SharedWorldHostingManager {
     private AutosaveFailureKind announcedAutosaveFailureKind;
     private volatile long heartbeatIntervalMs = HEARTBEAT_INTERVAL_MS;
     private volatile long autosaveIntervalMs = AUTOSAVE_INTERVAL_MS;
+    /** Main thread. When /sharedworld save last started a save; 0 before the first. */
+    private long lastManualSaveAt;
     private volatile long startupAttemptId;
     private volatile long hostSessionGeneration;
     private volatile SharedWorldProgressState progressState;
@@ -611,6 +615,62 @@ public final class SharedWorldHostingManager {
         }
     }
 
+    public enum ManualSaveOutcome {
+        STARTED,
+        ALREADY_SAVING,
+        TOO_SOON,
+        UNAVAILABLE
+    }
+
+    /**
+     * Main thread. /sharedworld save: upload a backup now instead of waiting
+     * for the next autosave. A failing autosave's retry backoff does not
+     * apply, so this doubles as "retry now" after the host frees up their
+     * Drive; only the one-minute floor between manual saves does.
+     */
+    public ManualSaveOutcome requestManualSave(long now) {
+        ManualSaveOutcome outcome = manualSaveOutcome(
+                this.phase,
+                this.coordinatedRelease != CoordinatedRelease.NONE,
+                this.saveInFlight.get() != 0L,
+                this.lastManualSaveAt,
+                now
+        );
+        if (outcome != ManualSaveOutcome.STARTED
+                || !this.saveInFlight.compareAndSet(0L, this.hostSessionGeneration)) {
+            return outcome == ManualSaveOutcome.STARTED ? ManualSaveOutcome.ALREADY_SAVING : outcome;
+        }
+        this.lastManualSaveAt = now;
+        uploadSnapshot(true);
+        return ManualSaveOutcome.STARTED;
+    }
+
+    /** Main thread. Whole seconds until /sharedworld save may start another save. */
+    public long secondsUntilManualSaveAllowed(long now) {
+        long waitMs = this.lastManualSaveAt + MANUAL_SAVE_MIN_INTERVAL_MS - now;
+        return waitMs <= 0L ? 0L : (waitMs + 999L) / 1000L;
+    }
+
+    /** The pure decision behind {@link #requestManualSave}. */
+    static ManualSaveOutcome manualSaveOutcome(
+            Phase phase,
+            boolean releasing,
+            boolean saveInFlight,
+            long lastManualSaveAt,
+            long now
+    ) {
+        if (releasing || (phase != Phase.RUNNING && phase != Phase.SAVING)) {
+            return ManualSaveOutcome.UNAVAILABLE;
+        }
+        if (phase == Phase.SAVING || saveInFlight) {
+            return ManualSaveOutcome.ALREADY_SAVING;
+        }
+        if (lastManualSaveAt != 0L && now - lastManualSaveAt < MANUAL_SAVE_MIN_INTERVAL_MS) {
+            return ManualSaveOutcome.TOO_SOON;
+        }
+        return ManualSaveOutcome.STARTED;
+    }
+
     private void driveRunningLoop(long now) {
         if (this.phase != Phase.RUNNING || this.coordinatedRelease != CoordinatedRelease.NONE) {
             return;
@@ -618,7 +678,7 @@ public final class SharedWorldHostingManager {
         if (now >= this.autosaveNotBefore
                 && now - this.lastAutosaveAt >= this.autosaveIntervalMs
                 && this.saveInFlight.compareAndSet(0L, this.hostSessionGeneration)) {
-            uploadSnapshot();
+            uploadSnapshot(false);
         }
         // Gamerule detection runs on its own local cadence (0.3.0): reading
         // the integrated server is free, and only diffs are reported, so a
@@ -1211,7 +1271,7 @@ public final class SharedWorldHostingManager {
      * HostAttemptContext is still current.
      * Authority source: Current HostAttemptContext plus backend upload authorization.
      */
-    private void uploadSnapshot() {
+    private void uploadSnapshot(boolean manual) {
         HostAttemptContext context = currentAttemptContext();
         if (context == null) {
             this.saveInFlight.set(0L);
@@ -1238,6 +1298,9 @@ public final class SharedWorldHostingManager {
                     }
                     this.lastAutosaveAt = System.currentTimeMillis();
                     clearAutosaveError();
+                    if (manual) {
+                        announceInChat(SharedWorldText.string("sharedworld.manual_save_done"));
+                    }
                     // A release that began while this save was in flight owns the
                     // phase now; stomping RELEASING back to RUNNING would tear
                     // down the finalization progress guests are watching.
@@ -1290,7 +1353,11 @@ public final class SharedWorldHostingManager {
                     if (!isCurrentAttempt(context)) {
                         return;
                     }
-                    recordAutosaveError(stickyMessage, failureKind);
+                    // A save the host asked for always answers, even when the
+                    // autosave chat policy would stay quiet about this failure.
+                    if (!recordAutosaveError(stickyMessage, failureKind) && manual) {
+                        announceInChat(stickyMessage);
+                    }
                     this.autosaveNotBefore = System.currentTimeMillis() + autosaveRetryDelayMs(failureKind, this.autosaveIntervalMs);
                     if (this.coordinatedRelease == CoordinatedRelease.NONE) {
                         setPhase(Phase.RUNNING);
@@ -1359,17 +1426,18 @@ public final class SharedWorldHostingManager {
      * re-announces immediately so "backups failing" can escalate to "Drive is
      * full" without waiting out the reminder interval.
      */
-    private void recordAutosaveError(String message, AutosaveFailureKind kind) {
+    private boolean recordAutosaveError(String message, AutosaveFailureKind kind) {
         this.autosaveErrorMessage = message;
         this.consecutiveAutosaveFailures++;
         long now = System.currentTimeMillis();
         if (!shouldAnnounceAutosaveFailure(kind, this.consecutiveAutosaveFailures,
                 this.lastAutosaveFailureAnnouncedAt, this.announcedAutosaveFailureKind, now)) {
-            return;
+            return false;
         }
         this.lastAutosaveFailureAnnouncedAt = now;
         this.announcedAutosaveFailureKind = kind;
         announceInChat(message);
+        return true;
     }
 
     /** The pure announcement policy behind {@link #recordAutosaveError}. */

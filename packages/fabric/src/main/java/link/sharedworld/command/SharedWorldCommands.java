@@ -98,6 +98,13 @@ public final class SharedWorldCommands {
                 .then(Commands.argument("player", StringArgumentType.word())
                         .suggests(memberNames)
                         .executes(context -> banMember(context, apiClient, hostingManager, ioExecutor, clientMainThreadExecutor))));
+        // Only the host: the save runs on their computer and uploads from it.
+        // Identity-gated like /op, so an owner with their own commands off
+        // can still save.
+        dispatcher.register(Commands.literal("sharedworld")
+                .requires(source -> sourceIsLocalHost(source, hostingManager))
+                .then(Commands.literal("save")
+                        .executes(context -> saveNow(context, hostingManager, clientMainThreadExecutor))));
         // Vanilla added integrated-server /kick in 1.20.2; register a session-only
         // fallback where it is absent (in practice: the 1.20.1 bucket).
         if (dispatcher.getRoot().getChild("kick") == null) {
@@ -120,6 +127,44 @@ public final class SharedWorldCommands {
         return player != null
                 && ownerUuid != null
                 && CanonicalPlayerIdentity.sameUuid(player.getUUID().toString(), ownerUuid);
+    }
+
+    private static boolean sourceIsLocalHost(CommandSourceStack source, Supplier<SharedWorldHostingManager> hostingManager) {
+        if (!SharedWorldDevSessionBridge.isHostingSharedWorld()) {
+            return false;
+        }
+        SharedWorldHostingManager manager = hostingManager.get();
+        String hostUuid = manager == null ? null : manager.activeHostPlayerUuid();
+        ServerPlayer player = source.getPlayer();
+        return player != null
+                && hostUuid != null
+                && CanonicalPlayerIdentity.sameUuid(player.getUUID().toString(), hostUuid);
+    }
+
+    private static int saveNow(
+            CommandContext<CommandSourceStack> context,
+            Supplier<SharedWorldHostingManager> hostingManager,
+            Executor clientMainThreadExecutor
+    ) {
+        CommandSourceStack source = context.getSource();
+        MinecraftServer server = source.getServer();
+        clientMainThreadExecutor.execute(() -> {
+            SharedWorldHostingManager manager = hostingManager.get();
+            long now = System.currentTimeMillis();
+            SharedWorldHostingManager.ManualSaveOutcome outcome = manager == null
+                    ? SharedWorldHostingManager.ManualSaveOutcome.UNAVAILABLE
+                    : manager.requestManualSave(now);
+            long waitSeconds = manager == null ? 0L : manager.secondsUntilManualSaveAllowed(now);
+            server.execute(() -> {
+                switch (outcome) {
+                    case STARTED -> source.sendSuccess(() -> Component.translatable("sharedworld.command.save.started"), false);
+                    case ALREADY_SAVING -> source.sendSuccess(() -> Component.translatable("sharedworld.command.save.already"), false);
+                    case TOO_SOON -> source.sendFailure(Component.translatable("sharedworld.command.save.too_soon", waitSeconds));
+                    case UNAVAILABLE -> source.sendFailure(Component.translatable("sharedworld.command.save.unavailable"));
+                }
+            });
+        });
+        return 1;
     }
 
     private static int togglePermission(
