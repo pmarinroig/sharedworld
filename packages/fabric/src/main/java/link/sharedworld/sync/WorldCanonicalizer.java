@@ -47,9 +47,10 @@ public final class WorldCanonicalizer {
         Set<String> seenPaths = new HashSet<>();
         List<PendingHash> pendingHashes = new ArrayList<>();
 
+        WorldIgnoreRules ignoreRules = WorldIgnoreRules.load(worldDirectory);
         try (Stream<Path> stream = Files.walk(worldDirectory)) {
             for (Path path : stream.filter(Files::isRegularFile)
-                    .filter(path -> !LocalOnlyPaths.isLocalOnly(worldDirectory, path))
+                    .filter(path -> !ignoreRules.isLocalOnly(worldDirectory, path))
                     .sorted(Comparator.naturalOrder())
                     .toList()) {
                 String relativePath = worldDirectory.relativize(path).toString().replace('\\', '/');

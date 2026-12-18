@@ -27,6 +27,13 @@ final class LocalOnlyPathsTest {
     }
 
     @Test
+    void voxyServerSideStoreStaysLocal() {
+        assertTrue(LocalOnlyPaths.isLocalOnly("lss-lod/store.db"));
+        assertTrue(LocalOnlyPaths.isLocalOnly("lss-lod/store.db-wal"));
+        assertFalse(LocalOnlyPaths.isLocalOnly("DIM-1/lss-lod/store.db"), "only the top-level lss-lod folder");
+    }
+
+    @Test
     void theRuleIsNarrow() {
         assertFalse(LocalOnlyPaths.isLocalOnly("DistantHorizons.sqlite"), "only inside a data folder");
         assertFalse(LocalOnlyPaths.isLocalOnly("data/DistantHorizons.sqlite.bak"));

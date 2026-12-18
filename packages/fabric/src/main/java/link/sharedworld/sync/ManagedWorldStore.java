@@ -284,10 +284,11 @@ public final class ManagedWorldStore {
         Files.createDirectories(mirror);
 
         Set<Path> desiredRelatives = new HashSet<>();
+        WorldIgnoreRules ignoreRules = WorldIgnoreRules.load(workingCopy);
         try (Stream<Path> stream = Files.walk(workingCopy)) {
             for (Path source : stream.sorted(Comparator.naturalOrder()).toList()) {
                 Path relative = workingCopy.relativize(source);
-                if (relative.toString().isBlank() || LocalOnlyPaths.isLocalOnly(relative.toString().replace('\\', '/'))) {
+                if (relative.toString().isBlank() || ignoreRules.isLocalOnly(relative.toString().replace('\\', '/'))) {
                     continue;
                 }
                 Path target = mirror.resolve(relative.toString());

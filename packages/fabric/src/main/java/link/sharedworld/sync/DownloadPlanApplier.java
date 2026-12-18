@@ -208,7 +208,17 @@ final class DownloadPlanApplier {
         WorldSyncSupport.report(this.progressListener, WorldSyncCoordinator.STAGE_APPLYING_WORLD_UPDATE, 0.72D, null, null, "Applying world update");
         // Snapshots made by older clients still carry local-only files (a
         // Distant Horizons database, say); this machine's copy wins over them.
-        List<DownloadedFile> localOnly = downloadedFiles.stream().filter(file -> LocalOnlyPaths.isLocalOnly(file.relativePath())).toList();
+        // The rules are this copy's ignore file plus the incoming one, so a rule
+        // another host just added already protects this machine's files.
+        WorldIgnoreRules ignoreRules = WorldIgnoreRules.load(this.worldDirectory);
+        for (DownloadedFile file : downloadedFiles) {
+            if (WorldIgnoreRules.FILE_NAME.equals(file.relativePath())) {
+                ignoreRules = ignoreRules.plus(WorldIgnoreRules.parse(
+                        Files.readString(file.tempPath(), java.nio.charset.StandardCharsets.UTF_8)));
+            }
+        }
+        final WorldIgnoreRules rules = ignoreRules;
+        List<DownloadedFile> localOnly = downloadedFiles.stream().filter(file -> rules.isLocalOnly(file.relativePath())).toList();
         for (DownloadedFile skipped : localOnly) {
             Files.deleteIfExists(skipped.tempPath());
         }
@@ -238,7 +248,7 @@ final class DownloadPlanApplier {
             try (Stream<Path> stream = Files.walk(this.worldDirectory)) {
                 for (Path path : stream.filter(Files::isRegularFile).sorted(Comparator.reverseOrder()).toList()) {
                     String relativePath = this.worldDirectory.relativize(path).toString().replace('\\', '/');
-                    if (!desiredPaths.contains(relativePath) && !LocalOnlyPaths.isLocalOnly(relativePath)) {
+                    if (!desiredPaths.contains(relativePath) && !rules.isLocalOnly(relativePath)) {
                         Files.deleteIfExists(path);
                     }
                 }
