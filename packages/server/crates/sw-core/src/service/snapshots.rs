@@ -3,6 +3,7 @@
 //! 0027 manifest document write lane), retention, and the blob GC sweeps.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::Arc;
 
 use sw_contracts::sync::{
     is_region_bundle_id, DELTA_V2_FORMAT_VERSION, DELTA_V2_MAX_CHAIN_DEPTH, PACK_DELTA_TRANSFER_MODE,
@@ -355,8 +356,23 @@ pub async fn persist_snapshot(
         }
     }
     // Row-batch failures propagate as always; only the doc write falls back.
-    let manifest =
-        svc.repository.finalize_snapshot(world_id, &ctx.actor(), &request, now, manifest_storage_key).await?;
+    let manifest = svc
+        .repository
+        .finalize_snapshot(world_id, &ctx.actor(), &request, now, manifest_storage_key.clone())
+        .await?;
+    // A delete of another world or backup with the same content may have
+    // queued these keys after validation claimed them, and checked references
+    // before the row above existed. From here on such a check sees the row.
+    let mut keys: Vec<String> = manifest_storage_key.into_iter().collect();
+    keys.extend(request.files.iter().map(|file| file.storage_key.clone()));
+    for pack in request.packs.as_deref().unwrap_or(&[]) {
+        keys.push(pack.storage_key.clone());
+        keys.extend(pack.chain_steps.iter().flatten().map(|step| step.storage_key.clone()));
+    }
+    let binding = require_world_storage_binding(svc, world_id).await?;
+    if let Err(error) = claim_queued_blob_deletes(svc, &binding, &keys).await {
+        tracing::warn!(world_id, cause = %error, "SharedWorld blob claim after finalize failed");
+    }
     Ok((*manifest).clone())
 }
 
@@ -650,21 +666,57 @@ async fn drain_queued_blob_deletes(
             return Ok(());
         }
         for storage_key in still_deletable_blobs(svc, binding, chunk, enqueued_at).await? {
-            match svc.storage_provider.delete(binding, &storage_key).await {
-                Ok(()) => {
-                    if let Some(account) = &binding.storage_account_id {
-                        svc.repository
-                            .delete_pending_blob_delete(binding.provider, account, &storage_key)
-                            .await?;
-                    }
-                }
-                // Stays queued; the cron drain retries it.
-                Err(error) => {
-                    tracing::warn!(storage_key, cause = %error, "SharedWorld blob cleanup failed for")
-                }
+            // On failure it stays queued; the cron drain retries it.
+            if let Err(error) = delete_blob_unless_claimed(svc, binding, &storage_key).await {
+                tracing::warn!(storage_key, cause = %error, "SharedWorld blob cleanup failed for")
             }
         }
     }
+    Ok(())
+}
+
+/// One lock per storage account, held for a single blob delete at a time, so
+/// a claim either beats a delete (which then skips the key) or waits for it to
+/// finish (and then sees the object gone). swcore is the only process that
+/// deletes blobs, so in-process locks are enough.
+#[derive(Default)]
+pub struct BlobDeleteLocks(parking_lot::Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>);
+
+impl BlobDeleteLocks {
+    async fn lock(&self, storage_account_id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let lock = {
+            let mut locks = self.0.lock();
+            // Only the map still holds an idle lock.
+            locks.retain(|_, lock| Arc::strong_count(lock) > 1);
+            locks.entry(storage_account_id.to_string()).or_default().clone()
+        };
+        lock.lock_owned().await
+    }
+}
+
+/// Deletes one queued blob and its queue entry, unless the key was claimed
+/// since the caller listed it. The queue is re-read under the account's lock
+/// for every key: deletes take a provider round trip each, so an answer from
+/// the start of the batch can be tens of seconds old, and the key may have
+/// been uploaded again by then.
+async fn delete_blob_unless_claimed(
+    svc: &ServiceContext,
+    binding: &WorldStorageBinding,
+    storage_key: &str,
+) -> HttpResult<()> {
+    let Some(account) = &binding.storage_account_id else {
+        return svc.storage_provider.delete(binding, storage_key).await;
+    };
+    let _lock = svc.blob_delete_locks.lock(account).await;
+    let queued = svc
+        .repository
+        .queued_blob_deletes_among(binding.provider, account, &[storage_key.to_string()])
+        .await?;
+    if queued.is_empty() {
+        return Ok(());
+    }
+    svc.storage_provider.delete(binding, storage_key).await?;
+    svc.repository.delete_pending_blob_delete(binding.provider, account, storage_key).await?;
     Ok(())
 }
 
@@ -727,8 +779,9 @@ async fn still_deletable_blobs(
 }
 
 /// Cancels queued deletes of keys the caller is about to rely on; returns the
-/// keys that were queued. Their objects may already be gone or about to be,
-/// so callers must not trust an existence answer for them.
+/// keys it cancelled. Waits for a delete already running on the account, so
+/// once this returns no earlier delete can remove these keys and an existence
+/// check made afterwards is accurate.
 pub async fn claim_queued_blob_deletes(
     svc: &ServiceContext,
     binding: &WorldStorageBinding,
@@ -742,6 +795,7 @@ pub async fn claim_queued_blob_deletes(
         return Ok(queued);
     }
     let queued: Vec<String> = queued.into_iter().collect();
+    let _lock = svc.blob_delete_locks.lock(account).await;
     let claimed = svc.repository.claim_pending_blob_deletes(binding.provider, account, &queued).await?;
     if !claimed.is_empty() {
         tracing::info!(
@@ -858,12 +912,7 @@ async fn retry_pending_blob_deletes(
                 }),
             )
             .await?;
-        // Entries claimed since the listing are in use again: leave them be.
-        let queued = svc.repository.queued_blob_deletes_among(provider, &storage_account_id, &keys).await?;
         for entry in group {
-            if !queued.contains(&entry.storage_key) {
-                continue;
-            }
             if referenced.contains(&entry.storage_key) {
                 tracing::info!(
                     storage_key = %entry.storage_key,
@@ -875,12 +924,8 @@ async fn retry_pending_blob_deletes(
                     .await?;
                 continue;
             }
-            match svc.storage_provider.delete(&binding, &entry.storage_key).await {
-                Ok(()) => {
-                    svc.repository
-                        .delete_pending_blob_delete(provider, &storage_account_id, &entry.storage_key)
-                        .await?;
-                }
+            match delete_blob_unless_claimed(svc, &binding, &entry.storage_key).await {
+                Ok(()) => {}
                 // A dead grant (revoked at Google, rejected S3 keys) never
                 // recovers on its own and the owner may never come back:
                 // drop the entry instead of retrying it daily forever. Only

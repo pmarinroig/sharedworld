@@ -1638,6 +1638,101 @@ async fn the_cron_sweep_drains_across_accounts_and_backs_off_failing_keys() {
     assert!(env.repo.list_due_pending_blob_deletes("2027-01-01T00:00:00.000Z", 10).await.unwrap().is_empty());
 }
 
+/// A world deleted and re-created from the same save re-uploads the very keys
+/// the old world's cleanup is working through. Neither the key being deleted
+/// right now nor one later in the same batch may be deleted after the claim.
+async fn assert_reuploaded_keys_survive_a_running_delete<F, Fut>(run_delete: F)
+where
+    F: FnOnce(sw_core::service::Svc, WorldStorageBinding, Vec<String>) -> Fut,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
+    let env = TestEnv::with_fake_drive().await;
+    let binding = drive_binding(&env.link_drive_account("owner-uuid").await);
+    let keys: Vec<String> = vec!["k/deleting".into(), "k/later".into()];
+    let drive = env.drive().clone();
+    for key in &keys {
+        drive.put(&binding, key, PutBody::Bytes(Bytes::from_static(b"old")), "x/y").await.unwrap();
+    }
+
+    let (entered, release) = drive.hold_next_delete();
+    let delete = tokio::spawn(run_delete(env.svc.clone(), binding.clone(), keys.clone()));
+    entered.await.expect("a delete reached the provider");
+
+    let (svc, upload_binding, upload_keys) = (env.svc.clone(), binding.clone(), keys.clone());
+    let mut upload = tokio::spawn(async move {
+        snapshots::claim_queued_blob_deletes(&svc, &upload_binding, &upload_keys).await.unwrap();
+        for key in &upload_keys {
+            svc.storage_provider
+                .put(&upload_binding, key, PutBody::Bytes(Bytes::from_static(b"new")), "x/y")
+                .await
+                .unwrap();
+        }
+    });
+    // An upload that does not wait for the running delete lands here, before it.
+    let early = tokio::time::timeout(std::time::Duration::from_millis(200), &mut upload).await;
+    release.send(()).unwrap();
+    delete.await.unwrap();
+    if early.is_err() {
+        upload.await.unwrap();
+    }
+    for key in &keys {
+        assert!(drive.exists(&binding, key).await.unwrap(), "{key} was deleted after its re-upload");
+    }
+}
+
+#[tokio::test]
+async fn a_world_delete_never_removes_keys_reuploaded_while_it_runs() {
+    assert_reuploaded_keys_survive_a_running_delete(|svc, binding, keys| async move {
+        snapshots::delete_unreferenced_blobs(&svc, &binding, &keys, None).await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_cron_sweep_never_removes_keys_reuploaded_while_it_runs() {
+    assert_reuploaded_keys_survive_a_running_delete(|svc, binding, keys| async move {
+        snapshots::delete_unreferenced_blobs(&svc, &binding, &keys, Some(0)).await.unwrap();
+        snapshots::sweep_due_pending_blob_deletes(&svc, time::now(), 10).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_written_snapshot_cancels_deletes_queued_after_its_validation() {
+    let env = TestEnv::new().await;
+    let world = env
+        .repo
+        .create_world(&owner().actor(), "Late", "late", drive_binding("acct-1"), None, None)
+        .await
+        .unwrap();
+    env.repo
+        .enqueue_pending_blob_deletes(
+            StorageProviderType::GoogleDrive,
+            "acct-1",
+            &["blobs/late.bin".into()],
+            &time::now_iso(),
+        )
+        .await
+        .unwrap();
+    let pack = SnapshotPack { size: 1, files: vec![], ..full_pack("p", "h", "blobs/late.bin") };
+    snapshots::persist_snapshot(
+        &env.svc,
+        &world.summary.id,
+        &owner(),
+        &FinalizeSnapshotRequest { files: vec![], packs: Some(vec![pack]), ..Default::default() },
+        time::now(),
+        &mut Default::default(),
+    )
+    .await
+    .unwrap();
+    assert!(env
+        .repo
+        .list_pending_blob_deletes(StorageProviderType::GoogleDrive, "acct-1", 10)
+        .await
+        .unwrap()
+        .is_empty());
+}
+
 #[tokio::test]
 async fn the_cron_sweep_drops_queued_deletes_once_the_storage_grant_is_dead() {
     let env = TestEnv::with_fake_drive().await;

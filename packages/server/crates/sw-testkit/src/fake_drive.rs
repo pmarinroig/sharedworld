@@ -19,6 +19,7 @@ use sw_core::storage::{
 };
 use sw_db::repo::StorageObjectRecord;
 use sw_db::{time, Repository};
+use tokio::sync::oneshot;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionState {
@@ -63,6 +64,7 @@ pub struct FakeDriveProvider {
     read_auth_dead_accounts: Mutex<Vec<String>>,
     delete_auth_dead_accounts: Mutex<Vec<String>>,
     deletes_hang: std::sync::atomic::AtomicBool,
+    held_delete: Mutex<Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>>,
     counters: Mutex<Counters>,
     quota: Mutex<StorageQuota>,
     next_id: AtomicU64,
@@ -81,10 +83,20 @@ impl FakeDriveProvider {
             read_auth_dead_accounts: Mutex::new(Vec::new()),
             delete_auth_dead_accounts: Mutex::new(Vec::new()),
             deletes_hang: std::sync::atomic::AtomicBool::new(false),
+            held_delete: Mutex::new(None),
             counters: Mutex::new(Counters::default()),
             quota: Mutex::new(StorageQuota::default()),
             next_id: AtomicU64::new(0),
         }
+    }
+
+    /// Parks the next delete inside the provider call. Await the receiver to
+    /// know it got there; send on (or drop) the sender to let it finish.
+    pub fn hold_next_delete(&self) -> (oneshot::Receiver<()>, oneshot::Sender<()>) {
+        let (entered_tx, entered_rx) = oneshot::channel();
+        let (release_tx, release_rx) = oneshot::channel();
+        *self.held_delete.lock() = Some((entered_tx, release_rx));
+        (entered_rx, release_tx)
     }
 
     fn register_app_file(&self, account_id: &str, file_id: &str) {
@@ -319,6 +331,11 @@ impl StorageProvider for FakeDriveProvider {
         let account = Self::account_of(binding)?;
         if self.deletes_hang.load(std::sync::atomic::Ordering::SeqCst) {
             std::future::pending::<()>().await;
+        }
+        let held = self.held_delete.lock().take();
+        if let Some((entered, release)) = held {
+            let _ = entered.send(());
+            let _ = release.await;
         }
         if self.delete_auth_dead_accounts.lock().contains(&account) {
             return Err(HttpError::new(

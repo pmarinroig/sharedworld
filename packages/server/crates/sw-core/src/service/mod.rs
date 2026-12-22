@@ -33,6 +33,7 @@ pub struct ServiceContext {
     pub config: Arc<Config>,
     pub stamp_keys: StampKeys,
     pub storage_usage_cache: StorageUsageCache,
+    pub blob_delete_locks: snapshots::BlobDeleteLocks,
     pub auth: AuthService,
     pub http: reqwest::Client,
     /// Lane-D relay token keys (None = plans carry no relay tokens).
@@ -104,6 +105,7 @@ impl ServiceContext {
             realtime,
             config,
             storage_usage_cache: StorageUsageCache::new(),
+            blob_delete_locks: Default::default(),
             auth,
             http,
             relay_keys,
