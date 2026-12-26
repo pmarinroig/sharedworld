@@ -92,6 +92,8 @@ async fn main() -> anyhow::Result<()> {
     let handle = metrics_exporter_prometheus::PrometheusBuilder::new()
         .install_recorder()
         .context("metrics recorder")?;
+    let upkeep = handle.clone();
+    sw_ipc::spawn_metrics_upkeep(move || upkeep.run_upkeep());
     sw_ipc::spawn_process_metrics();
 
     let link = CoreLink::new(

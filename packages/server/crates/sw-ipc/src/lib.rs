@@ -125,6 +125,19 @@ impl<T: for<'de> Deserialize<'de>> Decoder for IpcCodec<T> {
 pub const DEFAULT_CORE_HTTP_SOCKET: &str = "/run/sharedworld/core-http.sock";
 pub const DEFAULT_CORE_WS_SOCKET: &str = "/run/sharedworld/core-ws.sock";
 
+/// Runs the Prometheus recorder's upkeep every few seconds. The recorder keeps
+/// every histogram sample until upkeep or a scrape folds it into its bucket,
+/// and nothing scrapes the box, so without this the samples pile up forever.
+pub fn spawn_metrics_upkeep(run_upkeep: impl Fn() + Send + 'static) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(5));
+        loop {
+            tick.tick().await;
+            run_upkeep();
+        }
+    });
+}
+
 /// `process_resident_memory_bytes` / `process_open_fds` / `process_cpu_seconds_total`, sampled every 10 s
 /// (Linux: /proc/self; elsewhere the gauges stay absent). Shared by both
 /// binaries so "is memory growing with sockets?" is answerable per process.

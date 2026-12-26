@@ -12,6 +12,11 @@ use sw_core::Config;
 use sw_http::bootstrap::{build_inner, open_db, BootOptions};
 use sw_http::{build_router, AppState};
 
+/// The production binary is static musl, whose own allocator is slow under
+/// threads and returns freed memory poorly. C code (SQLite) still uses it.
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 #[derive(Parser, Debug)]
 #[command(name = "swcore", about = "SharedWorld core server")]
 struct Args {
@@ -214,7 +219,8 @@ async fn main() -> anyhow::Result<()> {
     let db = open_db(&opts).context("opening database")?;
     let inner = build_inner(&opts, db, None).await.map_err(|e| anyhow::anyhow!("{e}"))?;
     let state = AppState::new(inner, config.clone());
-    let _ = sw_http::metrics::install_recorder();
+    let metrics = sw_http::metrics::install_recorder();
+    sw_ipc::spawn_metrics_upkeep(move || metrics.run_upkeep());
     sw_ipc::spawn_process_metrics();
     sw_core::jobs::start(state.svc(), sw_core::jobs::JobsConfig::default());
 

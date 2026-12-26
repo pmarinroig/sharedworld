@@ -26,6 +26,7 @@ tokio = { version = "1.53.1", features = ["full"] }
 toml = "1.1.4"
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["json", "env-filter"] }
+mimalloc = { version = "0.1.52", default-features = false }
 
 [lints]
 workspace = true
