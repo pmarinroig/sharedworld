@@ -7,6 +7,7 @@ backend for session ownership, sync, invites, and recovery.
 ## Current Support
 
 - SharedWorld builds one jar per Minecraft bucket: `1.20.1`, `1.21.1`, `1.21.6`, `1.21.9`, `1.21.11` (default), and `26.1`/`26.2`/`26.3` (modern project, -PsharedworldMcBucket selects)
+- The `neoforge/` project builds NeoForge jars for `1.21.1`/`1.21.6`/`1.21.9`/`1.21.11` (default) and `26.1`/`26.2`/`26.3` via `-PsharedworldMcBucket=<bucket>` (26.x uses Java 25). Drop `e4mc-neoforge-<ver>.jar` (covers 1.20.2–26.3, including 26.x) or an `e4steam` NeoForge jar into `packages/fabric/neoforge/local/mods/` for local dev runs.
 - The validated stable pair is `Minecraft 1.21.11 + e4mc 6.1.0-fabric`
 - Older `e4mc` builds such as `6.0.6` are historical reference points, not the
   current support promise

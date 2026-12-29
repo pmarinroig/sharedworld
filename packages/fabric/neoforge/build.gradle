@@ -9,11 +9,10 @@ base {
     archivesName = project.archives_base_name
 }
 
-// Bucket selection mirrors the classic project; only classic buckets carrying
-// a "neoforge" block are portable (no NeoForge exists for 1.20.1, and the
-// modern 26.x generation waits for a later release).
+// Bucket selection mirrors the classic project; both classic and modern (26.x)
+// buckets carrying a "neoforge" block are portable (no NeoForge exists for 1.20.1).
 def bucketConfig = new groovy.json.JsonSlurper().parse(file("../buckets.json"))
-def mcBuckets = bucketConfig.buckets.findAll { it.project == "classic" && it.neoforge != null }.collectEntries {
+def mcBuckets = bucketConfig.buckets.findAll { it.neoforge != null }.collectEntries {
     [(it.name): it]
 }
 def mcBucketName = providers.gradleProperty("sharedworldMcBucket").getOrElse(bucketConfig.defaults.classic)
@@ -38,15 +37,48 @@ static String mavenRange(String fabricRange) {
 }
 def minecraftMavenRange = mavenRange(mcBucket.minecraftRange as String)
 
+def isModernMcBucket = mcBucket.project == "modern"
+
+// Same GUI render-pass renames as the modern Fabric project (kept in sync with
+// modern/build.gradle): applied only to the classic-era shared tree and dev
+// helper, never to src/versioned (which is already written for its bucket).
+def modernRenames = [
+        [/\bGuiGraphics\b/, "GuiGraphicsExtractor"],
+        [/\brenderContent\(/, "extractContent("],
+        [/void render\(GuiGraphicsExtractor/, "void extractRenderState(GuiGraphicsExtractor"],
+        [/\.render\(/, ".extractRenderState("],
+        [/renderBackground\(/, "extractBackground("],
+        [/\bDimensionDataStorage\b(?!Accessor)/, "SavedDataStorage"],
+        [/tabNavigationBar\.setWidth\(/, "tabNavigationBar.updateWidth("],
+        [/\.drawString\(/, ".text("],
+        [/\.drawCenteredString\(/, ".centeredText("],
+        [/\.hLine\(/, ".horizontalLine("],
+        [/\.vLine\(/, ".verticalLine("],
+        [/renderMenuBackgroundTexture\(/, "extractMenuBackgroundTexture("],
+        [/renderMenuBackground\(/, "extractMenuBackground("],
+        [/renderPanorama\(/, "extractPanorama("],
+        [/renderBlurredBackground\(/, "extractBlurredBackground("],
+]
+def modernRenamesSignature = modernRenames.collect { it.join(" -> ") }.join("\n")
+
 // The shared tree, minus the Fabric-only classes this project replaces:
 // the Fabric entrypoint shim and FabricPlatform (swapped for the NeoForge
 // pair in src/main/java here), and (on 1.21.1, the one bucket whose
 // backdrop hook uses Fabric ScreenEvents) the versioned backdrop compat
 // (replaced under src/versioned-overrides/1.21.1).
 def prepareSharedSources = tasks.register("prepareSharedSources", Sync) {
+    inputs.property "mcBucketName", mcBucketName
+    inputs.property "modernRenames", isModernMcBucket ? modernRenamesSignature : "off"
     from("../src/main/java") {
         exclude "link/sharedworld/fabric/**"
         exclude "link/sharedworld/platform/FabricPlatform.java"
+        if (isModernMcBucket) {
+            filter { String line ->
+                String result = line
+                modernRenames.each { rule -> result = result.replaceAll(rule[0], rule[1]) }
+                result
+            }
+        }
     }
     from("../src/versioned/${mcBucketName}/java") {
         if (mcBucketName == "1.21.1") {
@@ -62,9 +94,22 @@ def prepareSharedSources = tasks.register("prepareSharedSources", Sync) {
 // Dev-mod trees (e2e only, never shipped): the shared dev sources minus
 // their Fabric entrypoints, plus the NeoForge shims. Only the default bucket
 // carries the e2e driver, mirroring the classic project.
+def devHelperBucketDir = file("../src/devhelperVersioned/${mcBucketName}/java")
 def prepareSharedDevHelperSources = tasks.register("prepareSharedDevHelperSources", Sync) {
+    inputs.property "mcBucketName", mcBucketName
+    inputs.property "modernRenames", isModernMcBucket ? modernRenamesSignature : "off"
     from("../src/devhelper/java") {
         exclude "link/sharedworld/devhelper/DevHelperClient.java"
+        // A bucket file at the same path replaces the shared one (26.3 swaps
+        // GLFW DevHelperWindowPolicy for an SDL version).
+        exclude { element -> !element.directory && new File(devHelperBucketDir, element.relativePath.pathString).isFile() }
+        if (isModernMcBucket) {
+            filter { String line ->
+                String result = line
+                modernRenames.each { rule -> result = result.replaceAll(rule[0], rule[1]) }
+                result
+            }
+        }
     }
     from "../src/devhelperVersioned/${mcBucketName}/java"
     into layout.buildDirectory.dir("generated/sharedDevHelper")
