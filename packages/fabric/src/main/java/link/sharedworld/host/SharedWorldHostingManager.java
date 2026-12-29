@@ -1,6 +1,7 @@
 package link.sharedworld.host;
 
 import link.sharedworld.SharedWorldDevSessionBridge;
+import link.sharedworld.SharedWorldE4mcCompatibility;
 import link.sharedworld.SharedWorldText;
 import link.sharedworld.api.SharedWorldApiClient;
 import link.sharedworld.api.SharedWorldModels;
@@ -11,6 +12,7 @@ import link.sharedworld.api.SharedWorldModels.SnapshotManifestDto;
 import link.sharedworld.api.SharedWorldModels.WorldRuntimeStatusDto;
 import link.sharedworld.api.SharedWorldModels.WorldSummaryDto;
 import link.sharedworld.integration.E4mcDomainTracker;
+import link.sharedworld.integration.E4steamBridge;
 import link.sharedworld.progress.SharedWorldProgressState;
 import link.sharedworld.sync.ManagedWorldStore;
 import link.sharedworld.sync.WorldSyncProgress;
@@ -50,6 +52,8 @@ public final class SharedWorldHostingManager {
     private static final long AUTOSAVE_INTERVAL_MS =
             Long.getLong("sharedworld.dev.autosaveIntervalMs", DEFAULT_AUTOSAVE_INTERVAL_MS);
     private static final long JOIN_TARGET_TIMEOUT_MS = 60_000L;
+    /** e4steam waits up to 75s for Steam lobby creation on top of Steam runtime init. */
+    private static final long E4STEAM_JOIN_TARGET_TIMEOUT_MS = 120_000L;
     // Server-throttle caps: heartbeats must stay well under the backend's 90s
     // lease timeout; autosaves may stretch to an hour at most.
     private static final long MAX_SUGGESTED_HEARTBEAT_INTERVAL_MS = 60_000L;
@@ -134,7 +138,9 @@ public final class SharedWorldHostingManager {
     private volatile java.util.function.Supplier<String> customJoinAddressResolver =
             () -> link.sharedworld.SharedWorldClientConfigStore.shared().customJoinAddress();
     private volatile java.util.function.BooleanSupplier e4mcAvailable =
-            () -> link.sharedworld.SharedWorldClient.isE4mcInstalled();
+            SharedWorldE4mcCompatibility::isTunnelProviderPresent;
+    private boolean e4steamTunnel;
+    private int publishedLocalPort;
     private volatile boolean immediateHeartbeatRequested;
     private volatile long lastGameRulesLocalPollAt;
     private volatile StartupMode startupMode = StartupMode.NORMAL;
@@ -521,19 +527,37 @@ public final class SharedWorldHostingManager {
         if (this.phase != Phase.WAITING_FOR_E4MC) {
             return false;
         }
-        String joinTarget = E4mcDomainTracker.currentJoinTarget();
-        if (joinTarget != null && !joinTarget.isBlank()) {
-            this.publishedJoinTarget = joinTarget;
-            this.lastHeartbeatAt = 0L;
-            this.lastHeartbeatAttemptAt = 0L;
-            setPhase(Phase.CONFIRMING_HOST);
-            confirmHostSession(joinTarget);
-            return true;
+        if (this.e4steamTunnel) {
+            E4steamBridge.SessionSnapshot snapshot = E4steamBridge.currentSessionSnapshot(this.publishedLocalPort);
+            if (snapshot.status() == E4steamBridge.SessionStatus.READY) {
+                completeJoinTargetAcquisition(snapshot.joinTarget());
+                return true;
+            }
+            if (snapshot.status() == E4steamBridge.SessionStatus.FAILED) {
+                LOGGER.warn("e4steam session failed while publishing SharedWorld: {}", snapshot.detail());
+                fail(SharedWorldText.string("screen.sharedworld.hosting_e4steam_start_failed"), null);
+                return true;
+            }
+        } else {
+            String joinTarget = E4mcDomainTracker.currentJoinTarget();
+            if (joinTarget != null && !joinTarget.isBlank()) {
+                completeJoinTargetAcquisition(joinTarget);
+                return true;
+            }
         }
-        if (System.currentTimeMillis() - this.phaseStartedAt > JOIN_TARGET_TIMEOUT_MS) {
+        long timeoutMs = this.e4steamTunnel ? E4STEAM_JOIN_TARGET_TIMEOUT_MS : JOIN_TARGET_TIMEOUT_MS;
+        if (System.currentTimeMillis() - this.phaseStartedAt > timeoutMs) {
             fail(SharedWorldText.string("screen.sharedworld.hosting_join_target_timeout"), null);
         }
         return true;
+    }
+
+    private void completeJoinTargetAcquisition(String joinTarget) {
+        this.publishedJoinTarget = joinTarget;
+        this.lastHeartbeatAt = 0L;
+        this.lastHeartbeatAttemptAt = 0L;
+        setPhase(Phase.CONFIRMING_HOST);
+        confirmHostSession(joinTarget);
     }
 
     private boolean driveHostConfirmation(long now) {
@@ -1038,14 +1062,15 @@ public final class SharedWorldHostingManager {
             case CUSTOM_ADDRESS -> {
             }
         }
+        int port = customJoinAddress != null ? CustomJoinAddressPolicy.port(customJoinAddress) : -1;
         if (!server.isPublished()) {
             setPhase(Phase.PUBLISHING);
             // A custom join address publishes on its port so guests can dial it
             // directly (VPN-style setups); otherwise any free port works, since
-            // guests will go through the e4mc tunnel.
-            int port = customJoinAddress != null
-                    ? CustomJoinAddressPolicy.port(customJoinAddress)
-                    : HttpUtil.getAvailablePort();
+            // guests will go through the e4mc or e4steam tunnel.
+            if (port < 1) {
+                port = HttpUtil.getAvailablePort();
+            }
             // Shared World synchronizes playerdata, so late joiners must keep their stored
             // gamemode instead of inheriting a forced LAN publish mode.
             if (!link.sharedworld.versioned.ServerPublishCompat.publish(server, SharedWorldPublishedJoinModePolicy.publishGameMode(), port)) {
@@ -1053,12 +1078,24 @@ public final class SharedWorldHostingManager {
                 return;
             }
         }
+        this.e4steamTunnel = false;
         if (customJoinAddress != null) {
             // Pin before entering the wait phase: driveJoinTargetAcquisition
             // picks it up on the next tick and e4mc can never overwrite it.
             E4mcDomainTracker.pinJoinTarget(customJoinAddress);
             setPhase(Phase.WAITING_FOR_E4MC);
         } else {
+            this.e4steamTunnel = E4steamBridge.shouldUseE4steamTunnel(
+                    SharedWorldE4mcCompatibility.isE4mcPresent(),
+                    SharedWorldE4mcCompatibility.isE4steamPresent()
+            );
+            if (this.e4steamTunnel) {
+                this.publishedLocalPort = port > 0 ? port : E4steamBridge.localPortOf(server);
+                if (!E4steamBridge.ensureSessionStarting(this.publishedLocalPort)) {
+                    fail(SharedWorldText.string("screen.sharedworld.hosting_e4steam_start_failed"), null);
+                    return;
+                }
+            }
             setPhase(Phase.WAITING_FOR_E4MC);
         }
     }
@@ -1677,6 +1714,8 @@ public final class SharedWorldHostingManager {
     /** Per-attempt runtime bookkeeping shared by a fresh attempt and a full reset. */
     private void resetAttemptRuntimeState() {
         this.publishedJoinTarget = null;
+        this.e4steamTunnel = false;
+        this.publishedLocalPort = 0;
         this.coordinatedRelease = CoordinatedRelease.NONE;
         this.errorMessage = null;
         this.lastHeartbeatAt = 0L;

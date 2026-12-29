@@ -8,6 +8,8 @@
     "E4mcQuiclimeSessionMixin",
     "E4mcSingleplayerOwnerCompatIntermediaryMixin",
     "E4mcSingleplayerOwnerCompatNamedMixin",
+    "E4steamSingleplayerOwnerCompatIntermediaryMixin",
+    "E4steamSingleplayerOwnerCompatNamedMixin",
     "IntegratedServerForcedGameTypeMixin",
     "ServerboundKeyPacketCompatMixin",
     "VanillaBanCommandInterceptMixin",

@@ -14,6 +14,10 @@ public final class SharedWorldMixinConfigPlugin implements IMixinConfigPlugin {
             "link.sharedworld.mixin.E4mcSingleplayerOwnerCompatIntermediaryMixin";
     private static final String SINGLEPLAYER_OWNER_NAMED_COMPAT_MIXIN =
             "link.sharedworld.mixin.E4mcSingleplayerOwnerCompatNamedMixin";
+    private static final String E4STEAM_SINGLEPLAYER_OWNER_INTERMEDIARY_COMPAT_MIXIN =
+            "link.sharedworld.mixin.E4steamSingleplayerOwnerCompatIntermediaryMixin";
+    private static final String E4STEAM_SINGLEPLAYER_OWNER_NAMED_COMPAT_MIXIN =
+            "link.sharedworld.mixin.E4steamSingleplayerOwnerCompatNamedMixin";
     private static final String XAERO_WORLD_MAP_ROOT_MIXIN = "link.sharedworld.mixin.XaeroWorldMapRootIdMixin";
     private static final String XAERO_MINIMAP_CONTAINER_MIXIN = "link.sharedworld.mixin.XaeroMinimapContainerMixin";
     private static final String XAERO_MINIMAP_NODE_MIXIN = "link.sharedworld.mixin.XaeroMinimapWorldNodeMixin";
@@ -49,6 +53,20 @@ public final class SharedWorldMixinConfigPlugin implements IMixinConfigPlugin {
             return shouldApply;
         }
 
+        if (E4STEAM_SINGLEPLAYER_OWNER_INTERMEDIARY_COMPAT_MIXIN.equals(mixinClassName)
+                || E4STEAM_SINGLEPLAYER_OWNER_NAMED_COMPAT_MIXIN.equals(mixinClassName)) {
+            SharedWorldE4mcCompatibility.SingleplayerOwnerCompatTarget detectedE4steamTarget =
+                    SharedWorldE4mcCompatibility.detectedE4steamSingleplayerOwnerCompatTargetForDetectedRuntime();
+            boolean shouldApply = shouldApplySingleplayerOwnerCompatMixin(
+                    mixinClassName,
+                    E4STEAM_SINGLEPLAYER_OWNER_INTERMEDIARY_COMPAT_MIXIN,
+                    E4STEAM_SINGLEPLAYER_OWNER_NAMED_COMPAT_MIXIN,
+                    detectedE4steamTarget
+            );
+            SharedWorldE4mcCompatibility.logE4steamSingleplayerOwnerCompatDecision(detectedE4steamTarget, mixinClassName, shouldApply);
+            return shouldApply;
+        }
+
         // Only XaeroHookTargets here: it has no Minecraft references, so
         // consulting it while Mixin transforms Minecraft cannot re-enter.
         if (XAERO_WORLD_MAP_ROOT_MIXIN.equals(mixinClassName)) {
@@ -70,9 +88,23 @@ public final class SharedWorldMixinConfigPlugin implements IMixinConfigPlugin {
             String mixinClassName,
             SharedWorldE4mcCompatibility.SingleplayerOwnerCompatTarget detectedTarget
     ) {
+        return shouldApplySingleplayerOwnerCompatMixin(
+                mixinClassName,
+                SINGLEPLAYER_OWNER_INTERMEDIARY_COMPAT_MIXIN,
+                SINGLEPLAYER_OWNER_NAMED_COMPAT_MIXIN,
+                detectedTarget
+        );
+    }
+
+    static boolean shouldApplySingleplayerOwnerCompatMixin(
+            String mixinClassName,
+            String intermediaryMixinName,
+            String namedMixinName,
+            SharedWorldE4mcCompatibility.SingleplayerOwnerCompatTarget detectedTarget
+    ) {
         return switch (detectedTarget) {
-            case INTERMEDIARY -> SINGLEPLAYER_OWNER_INTERMEDIARY_COMPAT_MIXIN.equals(mixinClassName);
-            case NAMED -> SINGLEPLAYER_OWNER_NAMED_COMPAT_MIXIN.equals(mixinClassName);
+            case INTERMEDIARY -> intermediaryMixinName.equals(mixinClassName);
+            case NAMED -> namedMixinName.equals(mixinClassName);
             case MISSING -> false;
         };
     }

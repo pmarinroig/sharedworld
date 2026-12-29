@@ -12,6 +12,11 @@ backend for session ownership, sync, invites, and recovery.
   current support promise
 - Future `e4mc` upgrades should be appended to the manifest allowlist only
   after validation
+- `e4steam` (the Steam P2P fork, mod id `e4steam`) is also supported as a soft
+  alternative: when classic e4mc is absent, hosting starts a `FRIENDS_ONLY`
+  `SteamSession` and publishes its `s-...steam` address (Steam login required;
+  guests must be Steam friends of the host and have `e4steam` installed). Drop an
+  `e4steam` jar into `packages/fabric/local/mods/` for local dev runs.
 
 ## Build Requirements
 
