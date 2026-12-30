@@ -1,0 +1,18 @@
+# Keep the Docker build context small: the backend image only needs
+# packages/server and packages/backend (embedded SQL migrations + schema.sql).
+.git
+.idea
+.vscode
+node_modules
+**/node_modules
+pages
+packages/fabric
+**/*.md
+!packages/server/README.md
+packages/server/target
+packages/server/**/*.db
+packages/server/**/*.db-*
+packages/server/blobs
+packages/server/.dev.toml
+packages/backend/.dev.vars
+**/*.log
