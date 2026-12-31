@@ -36,7 +36,7 @@ s3_link_enabled = true
 upload_max_body_bytes = 95000000
 suggested_autosave_interval_ms = 600000
 suggested_runtime_poll_interval_ms = 15000
-max_active_worlds = 1000
+max_active_worlds = 5000
 
 # Lane D: the CF forwarder presents this on every forwarded request.
 internal_api_secret = "CHANGE-ME"
