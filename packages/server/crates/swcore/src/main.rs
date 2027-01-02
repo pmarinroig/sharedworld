@@ -137,6 +137,9 @@ fn apply_env_overrides(config: &mut Config) {
             config.active_storage_provider = p;
         }
     }
+    if let Some(v) = s("SW_MASTER_KEY_FILE") {
+        config.master_key_file = Some(PathBuf::from(v));
+    }
     if let Some(v) = s("SW_FS_BLOB_ROOT") {
         config.fs_blob_root = Some(PathBuf::from(v));
     }

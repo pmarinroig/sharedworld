@@ -39,3 +39,6 @@ packages/fabric/forge/run/
 packages/fabric/forge/run-*/
 packages/fabric/local/mod-compat-probe/*.jar
 packages/fabric/local/mod-compat-probe/neoforge/*.jar
+# Docker: local settings and secrets.
+/.env
+/docker-compose.override.yml
