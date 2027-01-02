@@ -32,6 +32,7 @@ packages/fabric/modern/run-e2e-host/
 packages/fabric/modern/run-e2e-guest/
 packages/fabric/modern/local/mods/*
 packages/fabric/neoforge/run/
+packages/fabric/neoforge/run-e2e-host/
 packages/fabric/neoforge/run-e2e-guest/
 packages/fabric/neoforge/local/mods/*.jar
 packages/fabric/forge/run/
