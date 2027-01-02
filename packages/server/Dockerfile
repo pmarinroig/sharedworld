@@ -42,15 +42,16 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --gid 10001 sharedworld \
     && useradd --uid 10001 --gid sharedworld --create-home --shell /usr/sbin/nologin sharedworld \
-    && mkdir -p /data /run/sharedworld \
-    && chown -R sharedworld:sharedworld /data /run/sharedworld
+    && mkdir -p /data /keys /run/sharedworld /var/lib/sharedworld/acme \
+    && chown -R sharedworld:sharedworld /data /keys /run/sharedworld /var/lib/sharedworld
 
 COPY --from=builder /out/swcore /out/swedge /out/swctl /usr/local/bin/
 COPY packages/server/ops/docker/entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
 # Container defaults: plain HTTP on :8787 (put swedge, Caddy or nginx in front),
-# SQLite + filesystem blobs under /data, Prometheus metrics on :9464.
+# SQLite + filesystem blobs under /data, Prometheus metrics on :9464. The key that
+# encrypts stored storage credentials lives in /keys, apart from the database.
 ENV SW_LISTEN=0.0.0.0:8787 \
     SW_METRICS_LISTEN=0.0.0.0:9464 \
     SW_DB_PATH=/data/sharedworld.db \
@@ -60,13 +61,13 @@ ENV SW_LISTEN=0.0.0.0:8787 \
     SW_LOG_JSON=true \
     RUST_LOG=info
 
-VOLUME ["/data"]
+VOLUME ["/data", "/keys"]
 EXPOSE 8787 9464
 
 # swcore and swedge graceful-shutdown on SIGINT (ctrl_c), not SIGTERM.
 STOPSIGNAL SIGINT
 
-HEALTHCHECK --interval=15s --timeout=3s --start-period=15s --retries=3 \
+HEALTHCHECK --interval=15s --timeout=3s --start-period=15s --start-interval=1s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8787/healthz || exit 1
 
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

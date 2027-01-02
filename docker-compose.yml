@@ -1,10 +1,10 @@
-# Docker wrapper for the SharedWorld Rust backend (packages/server).
+# Docker setup for the SharedWorld Rust backend (packages/server).
 #
-# Quick local start (dev auth + mock Google OAuth, filesystem blobs):
 #   docker compose up --build
-# Server listens on http://localhost:8787 (SQLite DB in volume `sw-data`).
 #
-# Production: see packages/server/README.md ("Docker (swcore / swedge)").
+# starts the server on http://127.0.0.1:8787, for this machine only.
+# Opening it to other players and the dev profile: see "Docker" in
+# packages/server/README.md.
 
 name: sharedworld
 
@@ -16,34 +16,36 @@ services:
     image: sharedworld-server:latest
     restart: unless-stopped
     ports:
-      - "8787:8787"
-      # Prometheus metrics (bound to loopback on the host):
+      - "${SW_PUBLISH_ADDR:-127.0.0.1}:8787:8787"
+      # Prometheus metrics:
       - "127.0.0.1:9464:9464"
     volumes:
       - sw-data:/data
+      # The key that encrypts stored Google/S3 credentials. Don't keep its
+      # backup next to the database backup.
+      - sw-keys:/keys
       # Shared with swedge (edge profile); harmless when swedge is not running.
       - sw-run:/run/sharedworld
     environment:
-      # Dev profile enables dev-auth + mock Google link so local testing works
-      # out of the box. Set SW_DEV_PROFILE=false in production and supply
-      # SW_CONFIG (mounted swcore.toml) or the SW_* secrets below.
-      SW_DEV_PROFILE: ${SW_DEV_PROFILE:-true}
-      SW_PUBLIC_BASE_URL: ${SW_PUBLIC_BASE_URL:-http://localhost:8787}
-      SW_ACTIVE_STORAGE_PROVIDER: ${SW_ACTIVE_STORAGE_PROVIDER:-r2}
-      SW_SIGNING_SECRET: ${SW_SIGNING_SECRET:-}
-      SW_GOOGLE_OAUTH_CLIENT_ID: ${SW_GOOGLE_OAUTH_CLIENT_ID:-}
-      SW_GOOGLE_OAUTH_CLIENT_SECRET: ${SW_GOOGLE_OAUTH_CLIENT_SECRET:-}
-      SW_GOOGLE_OAUTH_REDIRECT_URI: ${SW_GOOGLE_OAUTH_REDIRECT_URI:-}
-      SW_INTERNAL_API_SECRET: ${SW_INTERNAL_API_SECRET:-}
-      SW_MASTER_KEY_FILE: ${SW_MASTER_KEY_FILE:-}
-      # Null mapping: passed through only when set on the host (empty string
-      # would make clap try to read a config file at path "").
+      # Dev login as any player. Refuses to start on a public address.
+      SW_DEV_PROFILE: ${SW_DEV_PROFILE:-false}
+      SW_PUBLISH_ADDR: ${SW_PUBLISH_ADDR:-127.0.0.1}
+      SW_EDGE_PUBLISH_ADDR: ${SW_EDGE_PUBLISH_ADDR:-127.0.0.1}
+      # Names without a value are passed through only when set on the host or in
+      # .env, so they never override a mounted SW_CONFIG by accident.
       SW_CONFIG:
+      SW_PUBLIC_BASE_URL:
+      SW_ACTIVE_STORAGE_PROVIDER:
+      SW_SIGNING_SECRET:
+      SW_GOOGLE_OAUTH_CLIENT_ID:
+      SW_GOOGLE_OAUTH_CLIENT_SECRET:
+      SW_GOOGLE_OAUTH_REDIRECT_URI:
+      SW_INTERNAL_API_SECRET:
+      SW_MASTER_KEY_FILE:
       RUST_LOG: ${RUST_LOG:-info}
 
-  # Optional front door (TLS via Let's Encrypt ACME, or plain HTTP) holding
-  # WebSockets open across swcore restarts and talking to swcore over UDS.
-  # Enable with: docker compose --profile edge up --build
+  # Optional front door: HTTPS via Let's Encrypt, and it holds WebSockets open
+  # while swcore restarts. Enable with: docker compose --profile edge up --build
   swedge:
     image: sharedworld-server:latest
     profiles: ["edge"]
@@ -51,13 +53,8 @@ services:
     depends_on:
       swcore:
         condition: service_healthy
-    # Bind privileged ports like 443 as the non-root sharedworld user.
-    cap_add:
-      - NET_BIND_SERVICE
     ports:
-      - "8080:8080"
-      # Uncomment when using TLS/ACME:
-      # - "443:443"
+      - "${SW_EDGE_PUBLISH_ADDR:-127.0.0.1}:8080:8080"
     volumes:
       - sw-run:/run/sharedworld
       - sw-edge-data:/var/lib/sharedworld
@@ -71,14 +68,18 @@ services:
       SW_EDGE_CORE_HTTP_SOCKET: /run/sharedworld/core-http.sock
       SW_EDGE_CORE_WS_SOCKET: /run/sharedworld/core-ws.sock
       SW_EDGE_METRICS_LISTEN: 0.0.0.0:9465
+      RUST_LOG: ${RUST_LOG:-info,rustls_acme::incoming=off}
     command: ["swedge"]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9465/healthz"]
       interval: 15s
       timeout: 3s
+      start_period: 15s
+      start_interval: 1s
       retries: 3
 
 volumes:
   sw-data:
+  sw-keys:
   sw-run:
   sw-edge-data:

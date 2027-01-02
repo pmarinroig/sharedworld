@@ -1,0 +1,29 @@
+name: Docker
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/docker.yml
+      - .dockerignore
+      - docker-compose.yml
+      - packages/server/**
+      - packages/backend/migrations/**
+      - packages/backend/src/schema.sql
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: packages/server/ops/docker/smoke-test.sh
