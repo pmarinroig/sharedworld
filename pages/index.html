@@ -492,7 +492,7 @@
               </a>
               <a class="btn btn-paper" href="#how-it-works">How it works</a>
             </div>
-            <p class="fineprint">Free and open source. Fabric and NeoForge, Minecraft 1.20.1 up to 26.3.</p>
+            <p class="fineprint">Free and open source. Fabric, NeoForge and Forge, Minecraft 1.20 up to 26.3.</p>
           </div>
 
           <div class="film">
@@ -512,19 +512,19 @@
 
         <div class="wrap stats" aria-label="Project stats">
           <div class="stat">
-            <div class="num" id="stat-downloads">5,900<span class="unit">+</span></div>
+            <div class="num" id="stat-downloads">8,600<span class="unit">+</span></div>
             <div class="label">downloads</div>
           </div>
           <div class="stat">
-            <div class="num">900<span class="unit">+</span></div>
+            <div class="num">2,600<span class="unit">+</span></div>
             <div class="label">players</div>
           </div>
           <div class="stat">
-            <div class="num">850<span class="unit">+</span></div>
+            <div class="num">2,200<span class="unit">+</span></div>
             <div class="label">worlds created</div>
           </div>
           <div class="stat">
-            <div class="num">900<span class="unit">&nbsp;GB+</span></div>
+            <div class="num">2.5<span class="unit">&nbsp;TB+</span></div>
             <div class="label">of worlds kept in sync</div>
           </div>
         </div>
@@ -614,7 +614,7 @@
               <svg viewBox="0 0 8 8"><rect x="0" y="1" width="8" height="2" fill="#5bb336"/><rect x="0" y="3" width="8" height="4" fill="#8a5a33"/><rect x="1" y="4" width="1" height="1" fill="#6b4325"/><rect x="5" y="5" width="1" height="1" fill="#6b4325"/><rect x="3" y="1" width="1" height="1" fill="#3d8a22"/></svg>
             </div>
             <h3>Your mods come along</h3>
-            <p>Fabric and NeoForge. If a friend is missing a mod the world uses, SharedWorld warns them before they host.</p>
+            <p>Fabric, NeoForge and Forge. If a friend is missing a mod the world uses, SharedWorld warns them before they host.</p>
           </div>
           <div class="feature">
             <div class="icon" style="background:#fff1c2" aria-hidden="true">
@@ -649,7 +649,7 @@
               <svg viewBox="0 0 8 8"><rect x="0" y="0" width="8" height="8" fill="#1b1f3b"/><rect x="1" y="1" width="6" height="6" fill="#2b9c8f"/><rect x="5" y="2" width="1" height="1" fill="#fff"/><rect x="4" y="3" width="1" height="2" fill="#fff"/><rect x="3" y="5" width="1" height="1" fill="#fff"/></svg>
             </div>
             <h3>Commands for friends</h3>
-            <p>Decide who in the group gets to use commands. The owner always can, whoever is hosting.</p>
+            <p>Decide who in the group gets to use commands.</p>
           </div>
         </div>
 
@@ -702,6 +702,7 @@
             <div class="answer">
               <p><strong>Fabric:</strong> Minecraft 1.20 and 1.20.1, 1.21 and 1.21.1, 1.21.6 up to 1.21.11, and 26.1 up to 26.3.</p>
               <p><strong>NeoForge:</strong> 1.21 and 1.21.1, and 1.21.6 up to 1.21.11.</p>
+              <p><strong>Forge:</strong> 1.20.1.</p>
               <p>Everyone in a world should be on the same version. If someone hosts on a different one, SharedWorld tells them first.</p>
             </div>
           </details>
@@ -762,7 +763,7 @@
         .then((p) => {
           if (!p || !p.downloads) return;
           const n = Math.floor(p.downloads / 50) * 50;
-          if (n > 5900) {
+          if (n > 8600) {
             document.getElementById("stat-downloads").innerHTML =
               n.toLocaleString("en-US") + '<span class="unit">+</span>';
           }
