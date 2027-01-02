@@ -1,187 +1,104 @@
 /* Shared by the legal pages (privacy, terms); the home page carries its own styles
-   in the same look: paper background, ink outlines, Lilita One headings. */
-@import url("https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500;600;700;800&family=Pixelify+Sans:wght@600&display=swap");
-
-:root {
-  color-scheme: light;
-  --paper: #fff8ec;
-  --card: #ffffff;
-  --ink: #1b1f3b;
-  --ink-soft: #454b6e;
-  --blue: #2f6fd6;
-  --gold: #ffd23f;
-  --sky-top: #3f7fd6;
-  --sky-mid: #79aeea;
-}
+   in the same look: sky, a strip of grass, then rock. */
+@import url("https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@500;700;800&display=swap");
 
 * {
   box-sizing: border-box;
 }
 
-html {
-  font-size: 16px;
-}
-
 body {
   margin: 0;
   min-height: 100vh;
-  font-family: "Nunito", system-ui, sans-serif;
-  font-weight: 600;
-  line-height: 1.65;
-  color: var(--ink);
-  background: linear-gradient(180deg, var(--sky-top) 0, var(--sky-mid) 14rem, var(--paper) 14rem);
+  font: 500 17px/1.65 Nunito, system-ui, sans-serif;
+  color: #d9d5d0;
+  color-scheme: dark;
+  background:
+    linear-gradient(180deg, #4f93e8, #98c8f5) 0 0 / 100% 144px no-repeat,
+    url("./assets/grass.png") 0 144px / 512px 64px repeat-x,
+    url("./assets/dirt.png") 0 208px / 512px auto #4f3323;
+  image-rendering: pixelated;
 }
 
 a {
-  color: var(--blue);
-  text-underline-offset: 0.14em;
-  text-decoration-thickness: 2px;
+  color: #ffd23f;
+  text-underline-offset: 0.16em;
 }
 
-a:hover {
-  color: #1f56b0;
+:focus-visible {
+  outline: 3px solid #ffd23f;
+  outline-offset: 3px;
 }
 
 code {
-  font-family: "SFMono-Regular", ui-monospace, monospace;
+  font-family: ui-monospace, "SFMono-Regular", monospace;
   font-size: 0.92em;
   padding: 0.05em 0.3em;
-  background: #f1ead9;
-  border-radius: 5px;
+  background: #2a2a33;
+  overflow-wrap: anywhere;
 }
 
 .layout {
-  width: min(48rem, calc(100% - 2rem));
+  width: min(48rem, 100% - 2rem);
   margin: 0 auto;
-  padding: 1.5rem 0 4rem;
-}
-
-.layout-policy {
-  width: min(46rem, calc(100% - 2rem));
+  padding: 24px 0 96px;
 }
 
 .site-header {
-  padding: 0.25rem 0 1.75rem;
+  padding-bottom: 32px;
 }
 
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.6rem;
+  gap: 10px;
   color: #fff;
   text-decoration: none;
-  font-family: "Lilita One", sans-serif;
-  font-size: 1.4rem;
-  text-shadow: 0 2px 0 rgba(27, 31, 59, 0.45);
-}
-
-.brand:hover {
-  color: #fff;
+  font: 400 1.45rem "Lilita One", sans-serif;
+  text-shadow: 0 2px 0 rgba(16, 22, 58, 0.45);
 }
 
 .brand img {
-  width: 36px;
-  height: 36px;
-  image-rendering: pixelated;
+  width: 38px;
+  height: 38px;
 }
 
-.content,
 .policy {
-  padding: 2rem;
-  background: var(--card);
-  border: 3px solid var(--ink);
-  border-radius: 14px;
-  box-shadow: 6px 6px 0 var(--ink);
+  padding: clamp(1.4rem, 5vw, 2.75rem);
+  background: #16161b;
+  border: 3px solid #000;
 }
 
 h1,
 h2 {
   margin: 0;
+  color: #fff;
   font-family: "Lilita One", sans-serif;
   font-weight: 400;
-  line-height: 1.15;
+  line-height: 1.12;
 }
 
 h1 {
-  font-size: clamp(2.1rem, 5vw, 2.8rem);
+  font-size: clamp(2.1rem, 5vw, 2.9rem);
 }
 
 h2 {
   font-size: 1.45rem;
+  margin-top: 2.2rem;
 }
 
-.summary,
-.content p,
 .policy p,
-.policy li {
-  color: var(--ink-soft);
+.policy ul {
+  margin: 0.8rem 0 0;
 }
 
-.summary {
-  margin: 1rem 0 0;
-  font-size: 1.08rem;
+.policy li + li {
+  margin-top: 0.4rem;
 }
 
-.page-section + .page-section {
-  margin-top: 2rem;
-  padding-top: 2rem;
-  border-top: 2px dashed #e2d6bd;
+.policy .kicker {
+  display: none;
 }
 
-.links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem 1.25rem;
-  margin-top: 1.2rem;
-  padding: 0 0.25rem;
-}
-
-.kicker {
-  display: inline-block;
-  margin: 0 0 0.6rem;
-  padding: 0.1rem 0.55rem;
-  background: var(--gold);
-  border: 2px solid var(--ink);
-  border-radius: 8px;
-  font-family: "Pixelify Sans", sans-serif;
-  font-size: 0.9rem;
-  color: var(--ink);
-}
-
-.policy h2 + p {
-  margin-top: 0.75rem;
-}
-
-.policy p + h2,
-.policy ul + h2 {
-  margin-top: 2rem;
-}
-
-.policy p {
-  margin-bottom: 0;
-}
-
-.meta {
-  display: inline-block;
-  margin: 1rem 0 0;
-  padding: 0.15rem 0.65rem;
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-  background: #e3eefc;
-  color: var(--ink);
-  font-size: 0.9rem;
-}
-
-@media (max-width: 700px) {
-  .layout,
-  .layout-policy {
-    width: min(100% - 1.5rem, 48rem);
-    padding-top: 1rem;
-  }
-
-  .content,
-  .policy {
-    padding: 1.5rem 1.25rem;
-    box-shadow: 4px 4px 0 var(--ink);
-  }
+.policy .meta {
+  color: #a9a5b0;
 }
