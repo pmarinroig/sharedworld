@@ -795,11 +795,17 @@ pub async fn claim_queued_blob_deletes(
         return Ok(queued);
     }
     let queued: Vec<String> = queued.into_iter().collect();
+    let wait_started = std::time::Instant::now();
     let _lock = svc.blob_delete_locks.lock(account).await;
+    let waited_ms = wait_started.elapsed().as_millis() as u64;
     let claimed = svc.repository.claim_pending_blob_deletes(binding.provider, account, &queued).await?;
-    if !claimed.is_empty() {
+    if claimed.is_empty() {
+        // The running delete took the last of them while this waited.
+        tracing::info!(waited_ms, storage_account_id = %account, "SharedWorld waited for a running blob delete");
+    } else {
         tracing::info!(
             claimed = claimed.len(),
+            waited_ms,
             storage_account_id = %account,
             "SharedWorld queued blob deletes cancelled: keys in use again"
         );

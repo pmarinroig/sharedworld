@@ -300,6 +300,64 @@ async fn download_and_upload_planning_skip_unchanged_files() {
 }
 
 #[tokio::test]
+async fn packs_named_by_hash_alone_plan_like_packs_with_a_file_list() {
+    let f = Fixture::r2().await;
+    f.finalize(
+        None,
+        vec![
+            pack(
+                NON_REGION_PACK_ID,
+                "same-pack",
+                10,
+                "packs/full/sa/same-pack.pack",
+                PACK_FULL_TRANSFER_MODE,
+                &[("level.dat", "level")],
+            ),
+            pack(
+                BUNDLE_ID,
+                "new-bundle",
+                10,
+                "region-bundles/full/ne/new-bundle.pack",
+                REGION_FULL_TRANSFER_MODE,
+                &[("region/r.0.0.mca", "new-region")],
+            ),
+        ],
+        1_000,
+    )
+    .await;
+    let listed = UploadPlanRequest {
+        files: vec![local_file("level.dat", "level"), local_file("region/r.0.0.mca", "old-region")],
+        non_region_pack: Some(local_pack(NON_REGION_PACK_ID, "same-pack", 10, &[("level.dat", "level")])),
+        region_bundles: Some(vec![local_pack(
+            BUNDLE_ID,
+            "old-bundle",
+            10,
+            &[("region/r.0.0.mca", "old-region")],
+        )]),
+        ..Default::default()
+    };
+    let by_hash = UploadPlanRequest {
+        files: Vec::new(),
+        non_region_pack: Some(local_pack(NON_REGION_PACK_ID, "same-pack", 10, &[])),
+        region_bundles: Some(vec![local_pack(BUNDLE_ID, "old-bundle", 10, &[])]),
+        ..Default::default()
+    };
+
+    let expected = f.download(&owner(), &listed).await.unwrap();
+    let plan = f.download(&owner(), &by_hash).await.unwrap();
+
+    assert_eq!(plan.retained_paths, vec!["level.dat".to_string()]);
+    assert_eq!(plan.retained_paths, expected.retained_paths);
+    assert!(plan.non_region_pack_download.clone().flatten().is_none());
+    let bundles = plan.region_bundle_downloads.unwrap();
+    let expected_bundles = expected.region_bundle_downloads.unwrap();
+    assert_eq!(bundles.len(), 1);
+    assert_eq!(bundles[0].files, expected_bundles[0].files);
+    assert_eq!(bundles[0].steps.len(), 1);
+    assert_eq!(bundles[0].steps[0].storage_key, expected_bundles[0].steps[0].storage_key);
+}
+
+#[tokio::test]
 async fn a_world_without_snapshots_retains_every_local_path() {
     let f = Fixture::r2().await;
     let request = UploadPlanRequest {

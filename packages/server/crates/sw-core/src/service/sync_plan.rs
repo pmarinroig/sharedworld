@@ -524,6 +524,8 @@ pub async fn download_plan(
 
     let local_by_path: HashMap<&str, &LocalFileDescriptor> =
         request.files.iter().map(|f| (f.path.as_str(), f)).collect();
+    let local_bundle_hashes: HashMap<&str, &str> =
+        request.region_bundles.iter().flatten().map(|b| (b.pack_id.as_str(), b.hash.as_str())).collect();
     let mut retained_paths: Vec<String> = Vec::new();
     let mut snapshot_cache: HashMap<String, Arc<SnapshotManifest>> = HashMap::new();
     let supports_delta_v2 = ctx.client_at_least(0, 4, 0);
@@ -544,14 +546,20 @@ pub async fn download_plan(
 
     let mut non_region_pack_download: Option<DownloadPackPlan> = None;
     let mut region_bundle_downloads: Vec<DownloadPackPlan> = Vec::new();
-    let changed = |pack: &SnapshotPack| {
-        pack.files
-            .iter()
-            .any(|f| local_by_path.get(f.path.as_str()).map(|l| l.hash.as_str()) != Some(f.hash.as_str()))
+    // Clients >= 0.5.7 send pack hashes and no file list: an equal hash proves
+    // the pack unchanged, anything else is listed and the client keeps the
+    // packs whose files it already has. Older clients also list their files.
+    let changed = |pack: &SnapshotPack, local_hash: Option<&str>| {
+        local_hash != Some(pack.hash.as_str())
+            && pack
+                .files
+                .iter()
+                .any(|f| local_by_path.get(f.path.as_str()).map(|l| l.hash.as_str()) != Some(f.hash.as_str()))
     };
 
     if let Some(latest_pack) = latest.packs.iter().find(|p| p.pack_id == NON_REGION_PACK_ID) {
-        if changed(latest_pack) {
+        let local_hash = request.non_region_pack.as_ref().map(|p| p.hash.as_str());
+        if changed(latest_pack, local_hash) {
             non_region_pack_download = Some(DownloadPackPlan {
                 pack_id: latest_pack.pack_id.clone(),
                 hash: latest_pack.hash.clone(),
@@ -563,7 +571,7 @@ pub async fn download_plan(
                     world_id,
                     latest_pack,
                     chain_steps_by_pack_id.get(&latest_pack.pack_id),
-                    request.non_region_pack.as_ref().map(|p| p.hash.as_str()),
+                    local_hash,
                     &mut snapshot_cache,
                     PACK_DELTA_TRANSFER_MODE,
                     supports_delta_v2,
@@ -576,12 +584,8 @@ pub async fn download_plan(
         }
     }
     for bundle in latest.packs.iter().filter(|p| is_region_bundle_id(&p.pack_id)) {
-        if changed(bundle) {
-            let local_hash = request
-                .region_bundles
-                .as_ref()
-                .and_then(|b| b.iter().find(|e| e.pack_id == bundle.pack_id))
-                .map(|e| e.hash.as_str());
+        let local_hash = local_bundle_hashes.get(bundle.pack_id.as_str()).copied();
+        if changed(bundle, local_hash) {
             region_bundle_downloads.push(DownloadPackPlan {
                 pack_id: bundle.pack_id.clone(),
                 hash: bundle.hash.clone(),
