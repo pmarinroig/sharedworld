@@ -80,7 +80,7 @@ final class SharedWorldApiClientErrorTest {
                     write(exchange, 404, "{\"error\":\"world_not_found\",\"message\":\"SharedWorld server not found.\",\"status\":404}", "application/json"));
 
             SharedWorldApiException error = assertThrows(SharedWorldApiException.class, () ->
-                    client(baseUrl).downloadPlan("w1", new SharedWorldModels.LocalFileDescriptorDto[0], null, null));
+                    client(baseUrl).downloadPlan("w1", null, new SharedWorldModels.LocalPackDescriptorDto[0]));
 
             assertEquals("world_not_found", error.error());
             assertEquals(404, error.status());

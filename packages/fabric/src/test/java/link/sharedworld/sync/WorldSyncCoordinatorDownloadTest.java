@@ -454,7 +454,6 @@ final class WorldSyncCoordinatorDownloadTest {
         ManagedWorldStore worldStore = new ManagedWorldStore(this.tempDir.resolve("managed-seeded"));
         Path workingCopy = worldStore.workingCopy(WORLD_ID);
         BuiltPack pack = buildPackArtifact(SharedWorldPack.PACK_ID, Map.of("data/icon.png", "downloaded-bytes".getBytes()));
-        String downloadedFileHash = pack.descriptor().files()[0].hash();
 
         try (SyncTestHttpServer server = new SyncTestHttpServer()) {
             server.seedBlob("pack-blob", Files.readAllBytes(pack.packFile()));
@@ -482,7 +481,7 @@ final class WorldSyncCoordinatorDownloadTest {
             assertArrayEquals("downloaded-bytes".getBytes(), Files.readAllBytes(downloadedFile));
 
             // Hash-verified downloads seed the scan cache, so the next plan
-            // request must report the verified hash from the cache without
+            // request must report the verified pack hash from the cache without
             // reading contents: same size, same mtime, different bytes stays
             // invisible to it.
             var originalMtime = Files.getLastModifiedTime(downloadedFile);
@@ -491,7 +490,7 @@ final class WorldSyncCoordinatorDownloadTest {
 
             coordinator.ensureSynchronizedWorkingCopy(WORLD_ID, HOST_UUID);
             assertTrue(
-                    server.lastDownloadPlanBody().contains(downloadedFileHash),
+                    server.lastDownloadPlanBody().contains(pack.descriptor().hash()),
                     "expected the seeded hash in the plan request: " + server.lastDownloadPlanBody()
             );
         }

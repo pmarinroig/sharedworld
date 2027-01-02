@@ -16,7 +16,6 @@ import link.sharedworld.api.SharedWorldModels.FinalizationActionResultDto;
 import link.sharedworld.api.SharedWorldModels.HostAssignmentDto;
 import link.sharedworld.api.SharedWorldModels.InviteCodeDto;
 import link.sharedworld.api.SharedWorldModels.ImportedWorldSourceDto;
-import link.sharedworld.api.SharedWorldModels.LocalFileDescriptorDto;
 import link.sharedworld.api.SharedWorldModels.LocalPackDescriptorDto;
 import link.sharedworld.api.SharedWorldModels.ManifestFileDto;
 import link.sharedworld.api.SharedWorldModels.ObserveWaitingResponseDto;
@@ -413,13 +412,11 @@ public final class SharedWorldApiClient {
         return request("POST", "/worlds/" + worldId + "/snapshots/delete", Map.of("snapshotIds", snapshotIds), DeleteSnapshotsResultDto.class, true);
     }
 
-    public UploadPlanDto prepareUploads(String worldId, long runtimeEpoch, String hostToken, LocalFileDescriptorDto[] files, LocalPackDescriptorDto nonRegionPack, LocalPackDescriptorDto[] regionBundles) throws IOException, InterruptedException {
+    public UploadPlanDto prepareUploads(String worldId, long runtimeEpoch, String hostToken, LocalPackDescriptorDto nonRegionPack, LocalPackDescriptorDto[] regionBundles) throws IOException, InterruptedException {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("runtimeEpoch", runtimeEpoch);
         body.put("hostToken", hostToken);
-        body.put("files", files);
-        body.put("nonRegionPack", nonRegionPack);
-        body.put("regionBundles", regionBundles);
+        putPacksByHash(body, nonRegionPack, regionBundles);
         // Plan computation only, no server-side write, so a transport blip
         // is retried instead of aborting the whole create/sync.
         return requestWithTransportRetry("POST", "/worlds/" + worldId + "/uploads/prepare", body, UploadPlanDto.class, SNAPSHOT_REQUEST_TIMEOUT);
@@ -451,16 +448,25 @@ public final class SharedWorldApiClient {
     /**
      * POST with the local state in the body: the pre-0.3.1 GET carried it in
      * x-sharedworld-* headers, which overflow edge header limits on worlds
-     * with many files. Requires a backend new enough to route the POST;
-     * the backend always deploys before the mod releases.
+     * with many files. The backend only learns pack hashes, so the plan may
+     * list packs whose files are all here already and retains nothing for a
+     * world without backups; the caller must reconcile it with its own scan.
      */
-    public DownloadPlanDto downloadPlan(String worldId, LocalFileDescriptorDto[] files, LocalPackDescriptorDto nonRegionPack, LocalPackDescriptorDto[] regionBundles) throws IOException, InterruptedException {
+    public DownloadPlanDto downloadPlan(String worldId, LocalPackDescriptorDto nonRegionPack, LocalPackDescriptorDto[] regionBundles) throws IOException, InterruptedException {
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("files", files);
-        body.put("nonRegionPack", nonRegionPack);
-        body.put("regionBundles", regionBundles);
+        putPacksByHash(body, nonRegionPack, regionBundles);
         // Plan computation only, no server-side write, safe to retry.
-        return requestWithTransportRetry("POST", "/worlds/" + worldId + "/downloads/plan", body, DownloadPlanDto.class);
+        return requestWithTransportRetry("POST", "/worlds/" + worldId + "/downloads/plan", body, DownloadPlanDto.class, SNAPSHOT_REQUEST_TIMEOUT);
+    }
+
+    /**
+     * Plan requests carry pack hashes, never file lists: on large worlds the
+     * lists made this body megabytes, which slow uplinks could not send within
+     * the request timeout.
+     */
+    private static void putPacksByHash(Map<String, Object> body, LocalPackDescriptorDto nonRegionPack, LocalPackDescriptorDto[] regionBundles) {
+        body.put("nonRegionPack", nonRegionPack == null ? null : nonRegionPack.withoutFiles());
+        body.put("regionBundles", java.util.Arrays.stream(regionBundles).map(LocalPackDescriptorDto::withoutFiles).toArray(LocalPackDescriptorDto[]::new));
     }
 
     public SharedWorldModels.CreateBlobSessionResponseDto createBlobSession(

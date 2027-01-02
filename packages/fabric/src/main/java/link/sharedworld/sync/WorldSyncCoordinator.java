@@ -3,7 +3,7 @@ package link.sharedworld.sync;
 import link.sharedworld.SharedWorldDevSessionBridge;
 import link.sharedworld.api.SharedWorldApiClient;
 import link.sharedworld.api.SharedWorldModels.DownloadPlanDto;
-import link.sharedworld.api.SharedWorldModels.LocalFileDescriptorDto;
+import link.sharedworld.api.SharedWorldModels.DownloadPackPlanDto;
 import link.sharedworld.api.SharedWorldModels.LocalPackDescriptorDto;
 import link.sharedworld.api.SharedWorldModels.ManifestFileDto;
 import link.sharedworld.api.SharedWorldModels.SnapshotPackDto;
@@ -111,7 +111,6 @@ public final class WorldSyncCoordinator {
                     worldId,
                     runtimeEpoch,
                     hostToken,
-                    canonicalFiles.stream().map(PreparedWorldFile::toDescriptor).toArray(LocalFileDescriptorDto[]::new),
                     localPack,
                     bundleDescriptors
             );
@@ -161,7 +160,7 @@ public final class WorldSyncCoordinator {
             if (preparedPack != null && preparedPack.snapshotPack() != null) {
                 packs.add(preparedPack.snapshotPack());
             } else if (plan.nonRegionPackUpload() != null) {
-                packs.add(WorldSyncSupport.snapshotPackForExisting(plan.nonRegionPackUpload()));
+                packs.add(WorldSyncSupport.snapshotPackForExisting(plan.nonRegionPackUpload(), localPack));
             }
             if (plan.regionBundleUploads() != null) {
                 for (UploadPackPlanDto upload : plan.regionBundleUploads()) {
@@ -169,7 +168,7 @@ public final class WorldSyncCoordinator {
                     if (preparedBundle != null && preparedBundle.snapshotPack() != null) {
                         packs.add(preparedBundle.snapshotPack());
                     } else {
-                        packs.add(WorldSyncSupport.snapshotPackForExisting(upload));
+                        packs.add(WorldSyncSupport.snapshotPackForExisting(upload, regionBundlesById.get(upload.pack().packId()).descriptor()));
                     }
                 }
             }
@@ -308,9 +307,6 @@ public final class WorldSyncCoordinator {
         WorldSyncSupport.ScannedArtifacts scanned = WorldSyncSupport.ScannedArtifacts.split(
                 Files.exists(worldDirectory) ? WorldCanonicalizer.scanCanonical(worldDirectory, hostPlayerUuid, scanCache) : List.of(),
                 scanCache);
-        List<LocalFileDescriptorDto> localFiles = scanned.canonicalFiles.stream()
-                .map(PreparedWorldFile::toDescriptor)
-                .toList();
         List<WorldSyncSupport.LazyArtifact> localRegionBundles = scanned.regionBundles;
         WorldSyncSupport.LazyArtifact localPackArtifact = scanned.nonRegionArtifact;
         // The guest cache warmer retries this flow every 30 seconds while the
@@ -324,12 +320,8 @@ public final class WorldSyncCoordinator {
 
             WorldSyncSupport.report(progressListener, STAGE_REQUESTING_DOWNLOAD_PLAN, 0.18D, null, null, "Requesting download plan");
             long planStartedAt = System.nanoTime();
-            DownloadPlanDto plan = this.apiClient.downloadPlan(
-                    worldId,
-                    localFiles.toArray(LocalFileDescriptorDto[]::new),
-                    localPack,
-                    bundleDescriptors
-            );
+            DownloadPlanDto plan = retainWhatIsAlreadyHere(
+                    this.apiClient.downloadPlan(worldId, localPack, bundleDescriptors), scanned.canonicalFiles);
             WorldSyncSupport.logTiming(LOGGER, "request download plan", worldId, planStartedAt);
 
             // The plan's delta steps may be based on exactly what we just reported; keep
@@ -351,6 +343,58 @@ public final class WorldSyncCoordinator {
         }
         WorldSyncSupport.report(progressListener, STAGE_APPLYING_WORLD_UPDATE, 1.0D, null, null, "World is ready");
         return worldDirectory;
+    }
+
+    /**
+     * The plan request names local packs by hash only, so the backend lists
+     * every pack whose hash differs. A pack whose listed files all match the
+     * local scan needs no download (its local twin merely holds extra files),
+     * so it is retained instead. A world without backups retains everything:
+     * the apply step deletes whatever the plan does not name.
+     */
+    static DownloadPlanDto retainWhatIsAlreadyHere(DownloadPlanDto plan, List<PreparedWorldFile> localFiles) {
+        Map<String, String> localHashes = new HashMap<>();
+        for (PreparedWorldFile file : localFiles) {
+            localHashes.put(file.relativePath(), file.hash());
+        }
+        List<String> retained = new ArrayList<>(List.of(plan.retainedPaths()));
+        if (plan.snapshotId() == null) {
+            retained.addAll(localHashes.keySet());
+        }
+        DownloadPackPlanDto nonRegionPack = plan.nonRegionPackDownload();
+        if (nonRegionPack != null && isAlreadyHere(nonRegionPack, localHashes)) {
+            retainFiles(nonRegionPack, retained);
+            nonRegionPack = null;
+        }
+        List<DownloadPackPlanDto> bundles = new ArrayList<>();
+        if (plan.regionBundleDownloads() != null) {
+            for (DownloadPackPlanDto bundle : plan.regionBundleDownloads()) {
+                if (isAlreadyHere(bundle, localHashes)) {
+                    retainFiles(bundle, retained);
+                } else {
+                    bundles.add(bundle);
+                }
+            }
+        }
+        return new DownloadPlanDto(
+                plan.worldId(),
+                plan.snapshotId(),
+                plan.downloads(),
+                nonRegionPack,
+                bundles.toArray(DownloadPackPlanDto[]::new),
+                retained.toArray(String[]::new),
+                plan.syncPolicy()
+        );
+    }
+
+    private static boolean isAlreadyHere(DownloadPackPlanDto pack, Map<String, String> localHashes) {
+        return java.util.Arrays.stream(pack.files()).allMatch(file -> file.hash().equals(localHashes.get(file.path())));
+    }
+
+    private static void retainFiles(DownloadPackPlanDto pack, List<String> retained) {
+        for (var file : pack.files()) {
+            retained.add(file.path());
+        }
     }
 
     private List<PreparedUpload> prepareUploads(

@@ -380,6 +380,10 @@ public final class SharedWorldModels {
             int fileCount,
             PackedManifestFileDto[] files
     ) {
+        /** The same pack identified by hash alone; the absent list is left out of the JSON. */
+        public LocalPackDescriptorDto withoutFiles() {
+            return new LocalPackDescriptorDto(this.packId, this.hash, this.size, this.fileCount, null);
+        }
     }
 
     public record SignedBlobUrlDto(

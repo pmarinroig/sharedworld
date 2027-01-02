@@ -31,17 +31,22 @@ public final class WorldSyncSupport {
     private WorldSyncSupport() {
     }
 
-    static SnapshotPackDto snapshotPackForExisting(UploadPackPlanDto upload) {
+    /**
+     * A pack the backend already stores, for the new backup. The file list must
+     * come from the local scan: the plan only echoes the request, which names
+     * packs by hash, and a backup saved with an empty list loses those files.
+     */
+    static SnapshotPackDto snapshotPackForExisting(UploadPackPlanDto upload, LocalPackDescriptorDto localPack) {
         return new SnapshotPackDto(
-                upload.pack().packId(),
-                upload.pack().hash(),
-                upload.pack().size(),
+                localPack.packId(),
+                localPack.hash(),
+                localPack.size(),
                 upload.storageKey(),
                 upload.transferMode() == null ? "pack-full" : upload.transferMode(),
                 upload.baseSnapshotId(),
                 upload.baseHash(),
                 upload.baseChainDepth(),
-                upload.pack().files()
+                localPack.files()
         );
     }
 
