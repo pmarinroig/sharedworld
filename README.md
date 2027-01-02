@@ -11,8 +11,8 @@ can join at any time without relying on the server owner.
 - Turn a singleplayer world (or a new one) into a shared world and invite
   your friends with a code.
 - The first friend in hosts it from their own game. The others join through
-  [e4mc](https://modrinth.com/mod/e4mc), or through an address you set
-  yourself (Tailscale, Radmin VPN, port forwarding).
+  [e4mc](https://modrinth.com/mod/e4mc), e4steam, or through an address
+  you set yourself (Tailscale, Radmin VPN, port forwarding).
 - The world is saved to the owner's Google Drive or S3 bucket while you play
   and when the host leaves, so anyone in the group can host it next.
 
@@ -23,12 +23,12 @@ Get it from Modrinth or CurseForge, which install the dependencies for you.
 | Loader | Minecraft |
 | --- | --- |
 | Fabric | 1.20-1.20.1, 1.21-1.21.1, 1.21.6-1.21.11, 26.1-26.3 |
-| NeoForge | 1.21-1.21.1, 1.21.6-1.21.11 |
+| NeoForge | 1.21-1.21.1, 1.21.6-1.21.11, 26.1-26.3|
 | Forge | 1.20.1 |
 
-Fabric needs Fabric API. e4mc is how friends connect without any setup; if
-you'd rather use your own address, set it under Settings → Advanced in
-SharedWorld and e4mc isn't needed.
+Fabric needs Fabric API. Both e4mc and e4steam are supported, with e4mc
+taking priority when both are installed. Alternatively, you can set
+your own address under Settings → Advanced in SharedWorld.
 
 ## Storage
 

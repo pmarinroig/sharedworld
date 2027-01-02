@@ -36,3 +36,10 @@ mandatory = false
 versionRange = "[6.0.6,7.0)"
 ordering = "NONE"
 side = "CLIENT"
+
+[[dependencies.sharedworld]]
+modId = "e4steam"
+mandatory = false
+versionRange = "[0.3.0,1.0)"
+ordering = "NONE"
+side = "CLIENT"
